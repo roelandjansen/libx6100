@@ -609,6 +609,25 @@ static double g_tx_pwr, g_tx_swr;
 static int g_tx_alc;
 static int g_batcap;		/* battery %, and external supply present, for the status line */
 static bool g_ext;
+
+//
+// TX power on the battery: 5 W at most, as the stock firmware (10 W on an external
+// supply). The setting is kept; what goes out, what is shown and what CI-V reads is the
+// setting up to the supply's maximum, and CI-V's 255 is that maximum, as on an IC-705
+// (2026-11-29: on the battery 10 W was offered and reported)
+//
+
+#define TXPWR_BAT_MAX	50	/* 0.1 W units */
+
+static int txpwr_max(void)
+{
+	return g_ext ? TXPWR_MAX : TXPWR_BAT_MAX;
+}
+
+static int txpwr_eff(const rx_t *rx)
+{
+	return rx->txpwr < txpwr_max() ? rx->txpwr : txpwr_max();
+}
 static int g_cat_baud;		/* CI-V on the DEV port: baud, 0 = off; conf token cat, or --cat */
 static bool g_cat_pty = true;	/* CI-V on the pty (CAT_PTY_LINK) as well: conf token catpty */
 
@@ -2711,7 +2730,7 @@ static void apply_local(x6100_ctl_t *ctl, const x6100_cal_t *cal, const rx_t *rx
 	x6100_set_filter(ctl, mode, low, high);
 	x6100_ctl_set(ctl, X6100_REG_RXVOL, rx->mute || !g_sql_open ? 0 : (uint32_t) rx->vol);	/* squelch closed: muted */
 	x6100_ctl_update(ctl, X6100_REG_RFG_TXPWR_FFTDEC, 0xFF, (uint32_t) rx->rfg);
-	x6100_set_txpwr(ctl, rx->tot_cut ? 0.0f : (rx->tx_pwr_ovr >= 0 ? rx->tx_pwr_ovr : rx->txpwr) / 10.0f);	/* TOT cut, scan power */
+	x6100_set_txpwr(ctl, rx->tot_cut ? 0.0f : (rx->tx_pwr_ovr >= 0 ? rx->tx_pwr_ovr : txpwr_eff(rx)) / 10.0f);	/* TOT cut, scan power; 5 W on the battery */
 	x6100_cal_apply(ctl, cal, x6100_band_index(hz));
 
 	//
@@ -5861,7 +5880,7 @@ static bool on_knob(rx_t *rx, input_t in, int value)
 			rx->fedit_since = now_ms();
 		} else if (rx->mfk_pwr) {
 			if (!g_notx)	/* notx: no power setting (2026-11-22) */
-				rx->txpwr = clampi(rx->txpwr + value * X6100_DIR_MFK, 1, TXPWR_MAX);
+				rx->txpwr = clampi(txpwr_eff(rx) + value * X6100_DIR_MFK, 1, txpwr_max());
 		} else {
 			rx->rfg = clampi(rx->rfg + value * X6100_DIR_MFK * 2, 0, 100);
 		}
@@ -10803,7 +10822,7 @@ static void draw_screen(screen_t *scr, const rx_t *rx, bool new_line)
 		if (g_notx)
 			snprintf(s, sizeof(s), "NO TX");	/* notx (2026-11-22) */
 		else
-			snprintf(s, sizeof(s), "%d.%dW", rx->txpwr / 10, rx->txpwr % 10);
+			snprintf(s, sizeof(s), "%d.%dW", txpwr_eff(rx) / 10, txpwr_eff(rx) % 10);
 #ifdef X6100_REMOTE
 		// Remote head: the rig's RF power setting in percent (Icom 0-255), the X6100's
 		// own setting is not used there
@@ -10897,7 +10916,7 @@ static void draw_screen(screen_t *scr, const rx_t *rx, bool new_line)
 		if (g_notx)
 			snprintf(s, sizeof(s), "PWR  NO TX");	/* notx (2026-11-22) */
 		else
-			snprintf(s, sizeof(s), "PWR %2d.%dW", rx->txpwr / 10, rx->txpwr % 10);
+			snprintf(s, sizeof(s), "PWR %2d.%dW", txpwr_eff(rx) / 10, txpwr_eff(rx) % 10);
 		x6100_lcd_text(lcd, INFO_COL_RFG, INFO_Y, 2, s, SCR_ACCENT);
 	} else {
 		snprintf(s, sizeof(s), "RFG %3d", rx->rfg);
@@ -13608,7 +13627,7 @@ static bool cat_get(void *ctx, x6100_civ_item_t item, int vfo, int32_t *v)
 		*v = rx->rfg * 255 / 100;
 		return true;
 	case X6100_CIV_LVL_PWR:
-		*v = rx->txpwr * 255 / TXPWR_MAX;
+		*v = txpwr_eff(rx) * 255 / txpwr_max();
 		return true;
 	case X6100_CIV_MTR_S:
 		*v = civ_scale(scr->sig_dbm, PTS(g_s_pts));
@@ -13623,7 +13642,7 @@ static bool cat_get(void *ctx, x6100_civ_item_t item, int vfo, int32_t *v)
 		*v = scr->tx && scr->alc < 100 ? scr->alc * 120 / 100 : 0;
 		return true;
 	case X6100_CIV_MTR_VOLT:
-		*v = civ_scale(scr->vbat, PTS(g_volt_pts));
+		*v = civ_scale(scr->ext ? scr->vext : scr->vbat, PTS(g_volt_pts));	/* the supply in use, as an Icom's Vd */
 		return true;
 	case X6100_CIV_OVF:
 		*v = now_ms() < scr->ovf_until;
@@ -14015,7 +14034,7 @@ static bool cat_set(void *ctx, x6100_civ_item_t item, int vfo, int32_t v)
 	case X6100_CIV_LVL_PWR:
 		if (g_notx)	/* notx: no power setting, NG (2026-11-22) */
 			return false;
-		rx->txpwr = clampi((v * TXPWR_MAX + 127) / 255, 1, TXPWR_MAX);
+		rx->txpwr = clampi((v * txpwr_max() + 127) / 255, 1, txpwr_max());
 		break;
 	case X6100_CIV_PTT:
 		// CAT PTT latches like a PTT tap; same band check, timeout and SWR trip
