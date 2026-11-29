@@ -13543,7 +13543,9 @@ static int civ_scale(double v, const double (*pts)[2], int n)
 static const double g_s_pts[][2] = { { -127, 0 }, { -73, 120 }, { -13, 241 }, { 0, 255 } };
 static const double g_po_pts[][2] = { { 0, 0 }, { 5, 143 }, { 10, 213 }, { 12, 255 } };
 static const double g_swr_pts[][2] = { { 1.0, 0 }, { 1.5, 48 }, { 2.0, 80 }, { 3.0, 120 }, { 6.0, 255 } };
-static const double g_volt_pts[][2] = { { 0, 0 }, { 5, 75 }, { 16, 241 }, { 17, 255 } };
+// Vd: the X6100.rig Voltage table, which clients decode with (wfview's; 2026-11-29:
+// the CI-V reference's 5 V = 75 put an 8 V battery at 12.4 V there)
+static const double g_volt_pts[][2] = { { 0, 0 }, { 10, 13 }, { 13.8, 185 }, { 16, 210 } };
 
 #define PTS(a)	a, (int) (sizeof(a) / sizeof((a)[0]))
 
