@@ -42,7 +42,7 @@ data are the IC-705's. Only the identity and what the radio can do differ:
 | Commands | 124 | 101 of them (the 23 the X6100 lacks dropped), plus Notch Filter (14 0D, notch position) |
 | CI-V transceive | 1A 05 0112 | 1A 05 0131 (the IC-705 item, as hamlib has it; 0112 is the IC-7610's) |
 | Tuning step | codes 0-8 | 0-13 (as the IC-705's step list in the same file) |
-| Scope spans | ±2.5-500 kHz | ±1.5, 3, 6, 12, 24, 48 kHz (the 96 kHz IQ); Scope Span max 5 |
+| Scope spans | ±2.5-500 kHz | ±1.5, 3, 6.25, 12.5, 25, 50 kHz (the 100 kHz IQ, as the stock FFT SPAN 100k-12.5k; ±48 kHz and down until 2026-11-29); Scope Span max 5 |
 | Bands | HF, 6 m, 2 m, 70 cm, air, WFM, LF | HF, 60 m, 6 m, 4 m (as the IC-7300 / 7100 files: no band stacking register, the button sets the frequency); Gen 0.1485-75 MHz |
 | Modes | 10 | LSB, USB, AM, CW, FM, CW-R; AM filter up to 6 kHz |
 | Preamp | off, 1, 2 | off, on (Preamp Status max 1) |

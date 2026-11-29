@@ -14,7 +14,7 @@
  *   PRE            preamp on/off; long press: attenuator on/off
  *   F1             scope CENTER <-> SCROLL-C, or FIX <-> SCROLL-F when in FIX
  *   F1 long        scope CENTER family <-> FIX family (fixed window; SCROLL-F slides at the edges)
- *   F2             scope span +-48 / 24 / 12 / 6 / 3 / 1.5 kHz
+ *   F2             scope span +-50 / 25 / 12.5 / 6.25 / 3 / 1.5 kHz
  *   F3             free
  *   F4             TX meter on dial and bar: PO / SWR / ALC
  *   F5             receive filter FIL1 / FIL2 / FIL3 (wide / mid / narrow per mode)
@@ -2316,12 +2316,12 @@ static uint32_t g_keyed_hz;
 
 //
 // The LO for receiving. Normally the receive frequency less the IF shift. In FIX /
-// SCROLL-F the LO is put where the IQ (LO +- 48 kHz) covers the whole window, and the
+// SCROLL-F the LO is put where the IQ (LO +- 50 kHz) covers the whole window, and the
 // shift (register 35) makes up the difference to the receive frequency: at least the
 // IF shift (the DC spike out of the passband), at most IFSHIFT_DYN_MAX, either way (a
 // negative shift: LO above, for a VFO left in the window). Of the LOs allowed the one
 // nearest the window centre: the window covered when that can be, else as much of it
-// as can (a 96 kHz window is covered only with the LO right in its middle).
+// as can (a 100 kHz window is covered only with the LO right in its middle).
 // 2026-10-31: SCROLL-F on 6.920-6.976 with the VFO at 6.933 left the right part black.
 //
 
@@ -3566,14 +3566,14 @@ static void band_step(rx_t *rx, int dir)
 // and SCROLL-F. The ranges are the IC-705's as wfview numbers them for 27 1E (from the
 // Range values in its IC-705 rig file): 01 below 1.6 MHz, 02 1.6-2, 03 2-6, 04 6-8,
 // 05 8-11, 06 11-15, 07 15-20, 08 20-22, 09 22-26, 10 26-30, 11 30-45, 12 45-60 MHz.
-// An edge is at most 96 kHz wide (the IQ width), 75 kHz with the IF shift (edge_max);
+// An edge is at most 100 kHz wide (the IQ width), 80 kHz with the IF shift (edge_max);
 // defaults: four windows that wide from the bottom of the ham band in the range (the last
 // one at its top), or of the range itself.
 //
 
 #define EDGE_RANGES	12
-#define EDGE_MAX_HZ	96000		/* the IQ width */
-#define EDGE_IFS_MAX_HZ	75000		/* with the IF shift: (96 - w) / 2 >= 10 kHz, see rx_lo */
+#define EDGE_MAX_HZ	100000		/* the IQ width */
+#define EDGE_IFS_MAX_HZ	80000		/* with the IF shift: (100 - w) / 2 >= 10 kHz, see rx_lo */
 
 typedef struct
 {
@@ -3588,8 +3588,8 @@ static const uint32_t g_edge_bound[EDGE_RANGES + 1] = {
 static edge_t g_edge[EDGE_RANGES][4];
 
 // The widest window the IQ covers whole: with the IF shift the LO cannot sit in the middle
-// of the window while the VFO is there (the spike), so 75 kHz (2026-10-31; 96 left up
-// to 10 kHz unpainted)
+// of the window while the VFO is there (the spike), so 80 kHz (2026-10-31: 75 of 96; 96 left up
+// to 10 kHz unpainted. 2026-11-29: 80 of the 100 kHz IQ)
 static uint32_t edge_max(void)
 {
 	return g_ifshift != 0 ? EDGE_IFS_MAX_HZ : EDGE_MAX_HZ;
@@ -4448,7 +4448,7 @@ static bool send_stop(rx_t *rx)
 // Span (F2 in CENTER / SCROLL-C): full IQ width down to 3 kHz; FIX / SCROLL-F use the edges
 //
 
-static const int g_spans[] = { 96000, 48000, 24000, 12000, 6000, 3000 };
+static const int g_spans[] = { 100000, 50000, 25000, 12500, 6000, 3000 };	/* the stock FFT SPAN 100k-12.5k, then 6 and 3 kHz */
 
 #define SPAN_COUNT	((int) (sizeof(g_spans) / sizeof(g_spans[0])))
 
@@ -12153,6 +12153,10 @@ static bool console_line(rx_t *rx, char *line)
 
 			want_span = false;
 
+			// A state saved before 2026-11-29: the spans of a 96 kHz IQ, now those of 100 kHz
+			if (v == 96000 || v == 48000 || v == 24000 || v == 12000)
+				v = v / 24 * 25;
+
 			for (int i = 0; i < SPAN_COUNT; i++) {
 				if (g_spans[i] == v) {
 					rx->span = v;
@@ -12161,7 +12165,7 @@ static bool console_line(rx_t *rx, char *line)
 			}
 
 			if (rx->span != v)
-				fprintf(stderr, "\nspan must be 96000, 48000, 24000, 12000, 6000 or 3000\n");
+				fprintf(stderr, "\nspan must be 100000, 50000, 25000, 12500, 6000 or 3000\n");
 
 			continue;
 		}
@@ -14078,7 +14082,7 @@ static bool cat_set(void *ctx, x6100_civ_item_t item, int vfo, int32_t v)
 		cat->fedge_lo = (uint32_t) v;
 		break;
 	case X6100_CIV_SCOPE_FEDGE_HI: {
-		// Wider than edge_max (96 kHz, 75 with the IF shift): cut from the lower end
+		// Wider than edge_max (100 kHz, 80 with the IF shift): cut from the lower end
 		if (vfo < 0 || vfo >= EDGE_RANGES * 4 || (uint32_t) v <= cat->fedge_lo)
 			return false;
 
@@ -14902,7 +14906,7 @@ int main(int argc, char **argv)
 	bool codec_routed = false;	/* codec mixer set up for a mod input on USB */
 	static cat_t cats[CAT_N] = { { .fd = -1 }, { .fd = -1 } };	/* CAT_EP_DEV, CAT_EP_PTY */
 	rx_t rx = { .vol = 20, .rfg = 100, .step = 100, .agc = (x6100_agc_t) -1, .mode = X6100_MODE_USB,
-		.txpwr = TXPWR_DEF, .scope = SCOPE_CENTER, .span = 96000,	/* the widest span (g_spans) */
+		.txpwr = TXPWR_DEF, .scope = SCOPE_CENTER, .span = 100000,	/* the widest span (g_spans) */
 		.nr_lvl = 20, .nb_lvl = 10, .nb_w = 10, .dnf_f = 1000, .dnf_w = 50 };	/* defaults: g_dsp[] */
 	int rc;
 
