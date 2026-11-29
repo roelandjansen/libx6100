@@ -7512,6 +7512,16 @@ static void vu_label(x6100_lcd_t *lcd, double f, double r, int scale, const char
 
 static double vu_scale_radius(vu_scale_t scale);
 
+// The dBm reading under the S value: the sign in a column of its own, the number
+// right-aligned in three, so "-123dBm" and "- 97dBm" keep the sign in place (2026-11-29;
+// "%4.0f" put the padding before the sign, which moved with the number's length)
+static void dbm_text(double dbm, char *out, size_t size)
+{
+	const long v = lround(dbm);
+
+	snprintf(out, size, "%c%3lddBm", v < 0 ? '-' : ' ', v < 0 ? -v : v);
+}
+
 static void draw_vu(x6100_lcd_t *lcd, double needle, double marker, vu_scale_t scale, const char *line1,
 	const char *line2, int sql)
 {
@@ -10546,7 +10556,7 @@ static void draw_portrait(screen_t *scr, const rx_t *rx)
 
 		vu_update(scr, meter_frac(scr->sig_dbm), now_ms());
 		s_reading(scr->sig_dbm, l1, sizeof(l1));
-		snprintf(l2, sizeof(l2), "%4.0fdBm", scr->sig_dbm);
+		dbm_text(scr->sig_dbm, l2, sizeof(l2));
 		draw_vu(lcd, scr->needle, scr->vu_peak, VU_SCALE_S, l1, l2, rx->sql);
 
 		if (now_ms() < scr->ovf_until)
@@ -11003,7 +11013,7 @@ static void draw_screen(screen_t *scr, const rx_t *rx, bool new_line)
 		vu_update(scr, meter_frac(scr->sig_dbm), now_ms());
 		draw_sbar(lcd, meter_frac(scr->sig_dbm), scr->vu_peak, false, 1.0, 0, rx->sql);
 		s_reading(scr->sig_dbm, l1, sizeof(l1));
-		snprintf(l2, sizeof(l2), "%4.0fdBm", scr->sig_dbm);
+		dbm_text(scr->sig_dbm, l2, sizeof(l2));
 		draw_vu(lcd, scr->needle, scr->vu_peak, VU_SCALE_S, l1, l2, rx->sql);
 
 		// Overload (flow IQ at its ceiling), top left of the dial
