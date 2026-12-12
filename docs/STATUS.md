@@ -1018,6 +1018,12 @@ Built, not yet tried on the radio (2026-10-25 .. 28):
     before. IC-9700 at 100 %: 100 W on 2 m, 75 W on 70 cm, 10 W on 23 cm. The app shows
     both, PWR n % with the watts under it; the head's box has room for one value.
 
+73. GEN row REMOTE (2026-12-12): next to NTP SYNC and WIFI, the rig in use (LOCAL, or its
+    name, RX / TRX and UP / CONNECTING; no host, user or password on the screen); MFK push
+    opens the RIG panel, as GEN held 1.5 s does, which was hard to find. Rigs stay in
+    /etc/x6100/remote.conf (mode 600; item 47); in a build without --remote (x6100_rx) the
+    row says NOT IN THIS BUILD.
+
 ## Next steps (suggested order)
 
 1. Radio checks above; the 2026-10-27 evening checklist (scope panel, fixed edges, wfview
