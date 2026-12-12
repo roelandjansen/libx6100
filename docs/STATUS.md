@@ -1024,6 +1024,17 @@ Built, not yet tried on the radio (2026-10-25 .. 28):
     /etc/x6100/remote.conf (mode 600; item 47); in a build without --remote (x6100_rx) the
     row says NOT IN THIS BUILD.
 
+74. The LAN link down on leaving a rig (2026-12-12). Already so: a switch to another rig
+    or LOCAL (rig_leave), quitting x6100_trx (PWR, Ctrl-C, SIGTERM from x6100_ui.sh trx
+    stop) and the radio's power off (PWR held 4 s: the clean exit first) all close the
+    session with the full teardown (the rig's DATA OFF MOD back, the disconnect with the
+    linger, item 54). New: switching the rig off from the head (RIG panel hold, console
+    rig off) also takes the link down 1.5 s after the 18 00, and the head goes LOCAL. The
+    rig is remembered as switched off: chosen again, it connects (its LAN answers in
+    standby) and an MFK hold switches it on (before, the standby link counted as on and
+    the hold offered off). SIGKILL cannot be caught: the rig drops the session after its
+    own timeout then.
+
 ## Next steps (suggested order)
 
 1. Radio checks above; the 2026-10-27 evening checklist (scope panel, fixed edges, wfview

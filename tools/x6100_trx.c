@@ -1535,6 +1535,9 @@ static int g_remote_shown = -1;			/* the standing note as last set: 0 link, 1 up
 static int g_txd_gain_set = -1;			/* txdgain as last given to the session */
 static bool g_rig_cli_txd;			/* --remote-tx-dummy: TX via the dummy for the rig of the command line */
 static int g_rig_power = -1;			/* our last power command for the rig in use: 1 on, 0 off, -1 none (rig_power_*) */
+static bool g_rig_off[RIG_MAX + 1];		/* rig i switched off by us (18 00): taken as off when chosen again, so a hold powers it on (2026-12-12) */
+static uint64_t g_rig_off_leave_at;		/* the rig just switched off: leave it for LOCAL at this time (ms), 0 none */
+static int g_rig_off_leave_rig = RIG_LOCAL;	/* ... that rig, so a switch before then does not leave another */
 static uint64_t g_rig_off_ask;			/* the first hold for off in the RIG panel (ms), 0 none */
 
 static void place_get(const rx_t *rx, rig_place_t *p)
@@ -1854,7 +1857,7 @@ static void rig_enter(rx_t *rx, int i)
 	g_remote_pwr = -1;
 	g_remote_fil_hz = 0;	/* the head's own filter widths until the rig says */
 	g_remote_tuning = false;
-	g_rig_power = -1;	/* nothing switched on this rig yet */
+	g_rig_power = g_rig_off[i] ? 0 : -1;	/* switched off by us: off (its LAN still answers in standby) */
 	g_rig_off_ask = 0;
 	memset(g_remote_fil_kept, 0, sizeof(g_remote_fil_kept));
 	g_remote_shown = -1;
@@ -2109,6 +2112,7 @@ static bool remote_band_step(rx_t *rx, int dir)
 //
 
 #define RIG_OFF_ASK_MS	3000
+#define RIG_OFF_LEAVE_MS	1500	/* after 18 00: the link down and LOCAL (2026-12-12) */
 
 static void rig_power_send(bool on)
 {
@@ -2122,6 +2126,14 @@ static void rig_power_send(bool on)
 	g_rig_power = on ? 1 : 0;
 	fprintf(stderr, "\nrig: %s switched %s\n", rig_name(g_rig_cur), on ? "on" : "off (standby)");
 	toast(on ? "RIG POWER  ON" : "RIG POWER OFF");
+
+	// Off (2026-12-12): the LAN link goes too, as on a switch to another rig. In a moment,
+	// so the 18 00 is through first; back to LOCAL. Kept as off for that rig: chosen again,
+	// it connects (its LAN answers in standby) and an MFK hold powers it on
+	if (g_rig_cur >= 0 && g_rig_cur < RIG_MAX)
+		g_rig_off[g_rig_cur] = !on;
+	g_rig_off_leave_at = on ? 0 : now_ms() + RIG_OFF_LEAVE_MS;
+	g_rig_off_leave_rig = on ? RIG_LOCAL : g_rig_cur;
 }
 
 static bool rig_power_on(void)
@@ -15918,6 +15930,17 @@ int main(int argc, char **argv)
 		}
 
 #ifdef X6100_REMOTE
+		// The rig switched off from the head (2026-12-12): its link down, LOCAL, once the
+		// 18 00 is through; not when it has been left already (a switch in between)
+		if (g_rig_off_leave_at != 0 && now_ms() >= g_rig_off_leave_at) {
+			if (g_rig_cur == g_rig_off_leave_rig && g_rig_cur != RIG_LOCAL) {
+				rig_leave(&ctl, &rx);
+				toast("RIG OFF: LOCAL");
+				changed = true;
+			}
+			g_rig_off_leave_at = 0;
+		}
+
 		//
 		// Rig switch (console `rig`, the RIG panel, the state or --remote at the start),
 		// then the session of the rig in use when it is due
