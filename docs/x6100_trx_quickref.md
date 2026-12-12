@@ -320,6 +320,7 @@ kill or a power loss keeps them; a row set in `x6100_trx.conf` cannot be changed
 | DATA MOD | the same for USB-D / LSB-D: USB (default) / MIC / LAN; CI-V 1A 05 0119 | at once |
 | WFSERVER | ON / OFF (ON), N/A when not installed: runs `x6100_ui.sh wfserver on\|off` (autostart while x6100_trx serves the CI-V pty, which is always on); MFK hold starts it (also when x6100_trx was not started by `x6100_ui.sh stop`); the second column shows RUNNING, NOT RUNNING, STOPPING or NEEDS THE CI-V PTY (catpty off) | at once (off: up to 10 s) |
 | NTP SYNC | AT START / OFF | next start |
+| REMOTE | the rig in use: LOCAL, or its name with RX / TRX and UP / CONNECTING (no host, user or password); push: the RIG panel, as GEN held 1.5 s; the rigs come from `/etc/x6100/remote.conf` (2026-12-12) | at once |
 | WIFI | ON / OFF (NetworkManager); shows network, IP and signal | at once |
 | WIFI NETWORK | edit (push), turn: choose a saved network, hold MFK: connect. New networks: `nmtui` over ssh | at once |
 | BLUETOOTH | ON / OFF; kept (state `bt`) and applied at the next start: the image switches it on at every boot. Off when not used: on the shared WiFi / Bluetooth chip it costs WiFi airtime (wfview audio dropouts over WiFi) | at once |

@@ -793,7 +793,7 @@ static bool cat_time_set(bool date, int32_t v)
 	return true;
 }
 
-enum { GEN_BRIGHT, GEN_LAYOUT, GEN_VFOFAST, GEN_CAT, GEN_CIVADDR, GEN_CATMEM, GEN_CATTIME, GEN_MODOFF, GEN_MODDATA, GEN_WFS, GEN_NTP, GEN_WIFI, GEN_WNET, GEN_BT, GEN_BTPAIR,
+enum { GEN_BRIGHT, GEN_LAYOUT, GEN_VFOFAST, GEN_CAT, GEN_CIVADDR, GEN_CATMEM, GEN_CATTIME, GEN_MODOFF, GEN_MODDATA, GEN_WFS, GEN_NTP, GEN_REMOTE, GEN_WIFI, GEN_WNET, GEN_BT, GEN_BTPAIR,
 	GEN_BTDEV, GEN_RSCAN, GEN_BSCAN, GEN_BMARK, GEN_BNOTCH, GEN_ROWS };	/* GEN rows */
 
 static void gen_adjust(int row, int dir, bool def);
@@ -4729,6 +4729,14 @@ static bool kpar_flip(const kpar_t *k, int *p)
 // MFK push on an on / off row: switch it; false when the row has more values
 static bool row_toggle(rx_t *rx)
 {
+	// GEN REMOTE (2026-12-12): a push opens the RIG panel, as GEN held does
+	if (rx->gedit && rx->gedit_par == GEN_REMOTE) {
+#ifdef X6100_REMOTE
+		rig_panel_open(rx);
+#endif
+		return true;
+	}
+
 	if (rx->gedit)
 		return gen_toggle(rx->gedit_par);
 
@@ -7866,7 +7874,7 @@ static void draw_filter_panel(x6100_lcd_t *lcd, const rx_t *rx)
 
 static const char *g_gen_name[GEN_ROWS] = {
 	"BRIGHTNESS", "LAYOUT", "VFO SPEED", "CAT CI-V", "CI-V ADDRESS", "CAT MEMORIES", "CAT CLOCK", "DATA OFF MOD", "DATA MOD",
-	"WFSERVER", "NTP SYNC", "WIFI", "WIFI NETWORK", "BLUETOOTH", "BT PAIRING", "BT DEVICE", "SCAN", "BIRDIE SCAN",
+	"WFSERVER", "NTP SYNC", "REMOTE", "WIFI", "WIFI NETWORK", "BLUETOOTH", "BT PAIRING", "BT DEVICE", "SCAN", "BIRDIE SCAN",
 	"BIRDIE MARKS", "BIRDIE NOTCH",
 };
 static const int g_cat_rates[] = { 0, 4800, 9600, 19200 };	/* the DEV port carries no more than 19200 */
@@ -8492,6 +8500,17 @@ static void gen_value(int row, char *s, size_t n)
 	case GEN_NTP:
 		snprintf(s, n, "%s", strcmp(g_ntp_server, "off") == 0 ? "OFF" : "AT START");
 		break;
+	case GEN_REMOTE:
+#ifdef X6100_REMOTE
+		if (g_rig_cur == RIG_LOCAL)
+			snprintf(s, n, "%s", g_nrigs > 0 ? "LOCAL" : "LOCAL, NO RIGS");
+		else
+			snprintf(s, n, "%s %s %s", rig_name(g_rig_cur), g_rigs[g_rig_cur].tx_dummy ? "TRX" : "RX",
+				g_remote_up ? "UP" : "CONNECTING");
+#else
+		snprintf(s, n, "NOT IN THIS BUILD");
+#endif
+		break;
 	case GEN_WIFI:
 		snprintf(s, n, "%s", g_sys.wifi_on ? "ON" : "OFF");
 		break;
@@ -8577,6 +8596,13 @@ static void gen_hint(int row, char *s, size_t n)
 			snprintf(s, n, "RUNNING, WFVIEW UDP %d", g_wfs_port[0]);
 		else
 			snprintf(s, n, "NOT RUNNING, HOLD MFK: START");
+		break;
+	case GEN_REMOTE:
+#ifdef X6100_REMOTE
+		snprintf(s, n, "%s", g_nrigs > 0 ? "PUSH: RIG PANEL (OR HOLD GEN)" : "RIGS GO IN /ETC/X6100/REMOTE.CONF");
+#else
+		s[0] = '\0';
+#endif
 		break;
 	case GEN_WIFI:
 		if (g_sys.ssid[0] != '\0')
@@ -8667,6 +8693,8 @@ static void gen_adjust(int row, int dir, bool def)
 	}
 	case GEN_NTP:
 		snprintf(g_ntp_server, sizeof(g_ntp_server), "%s", def || strcmp(g_ntp_server, "off") == 0 ? "" : "off");
+		break;
+	case GEN_REMOTE:	/* opens the RIG panel on a push (row_toggle); a turn does nothing */
 		break;
 	case GEN_WIFI:
 		if (!def)
@@ -8764,6 +8792,8 @@ static bool gen_toggle(int row)
 	case GEN_WFS:
 		on = wfs_installed() && access(WFS_OFF, F_OK) != 0;
 		break;
+	case GEN_REMOTE:	/* row_toggle opens the RIG panel before it comes here */
+		return true;
 	case GEN_WIFI:
 		on = g_sys.wifi_on;
 		break;
