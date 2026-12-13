@@ -1049,7 +1049,8 @@ Built, not yet tried on the radio (2026-10-25 .. 28):
     Radio, 2026-12-13: the DV key-down with --remote-tx-dummy works (the 9700 takes DATA
     OFF MOD = LAN in DV, the echo test plays it back); the level wants txdgain 40 or more
     on the 9700 (3, the 7851's, is far too low in DV): per mode since:
-    txdgain=3 txdgaindv=40 on its remote.conf line (SSB at 3 is right on the 9700); console
+    txdgain=3 txdgaindv=50 on its remote.conf line (SSB at 3 is right on the 9700; DV best
+    at 50 by ear, the echo test); console
     txdgaindv N live, -1 as txdgain. The remote TX: log line shows the level in use.
     Phase 2 (2026-12-13): in DV the rig's last caller in two lines under the split / DUP
     line (PA3XYZ /9700 > CQCQCQ  2m15s ago; R1, locator, distance, bearing, message), green

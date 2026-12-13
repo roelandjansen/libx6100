@@ -1269,7 +1269,7 @@ static bool g_txd_log;			/* the TX log line once a second while keyed (console t
 static int g_txd_moni = 100;		/* --remote-tx-dummy: monitor level while keyed, 0-100 (console txdmoni; 100 the best voice over the crackle, 2026-11-14) */
 static int g_txd_boost = -1;		/* ... codec Mic1 boost 0-7 for the capture, -1 as for RX (console txdboost) */
 static int g_txd_gain = 3;		/* ... the session's TX gain in %, 0-400 (console txdgain; 3 drives the 7851 with its LAN input at 50 %, 2026-11-14) */
-static int g_txd_gain_dv = -1;	/* ... in DV (2026-12-13: the IC-9700 wants 40, SSB 3), -1: as txdgain (txdgaindv=N, console txdgaindv) */
+static int g_txd_gain_dv = -1;	/* ... in DV (2026-12-13: the IC-9700 wants 50, SSB 3), -1: as txdgain (txdgaindv=N, console txdgaindv) */
 static int g_txd_boost_set = -1;	/* the Mic1 boost as last set on the codec, -1 not known */
 
 // --remote-tx-dummy: the X6100 keys itself at 0.1 W into a dummy load, its monitor
@@ -16331,7 +16331,7 @@ int main(int argc, char **argv)
 
 				// Console txdgain / txdgaindv / txdboost, live (txdmoni goes with apply);
 				// a new session gets it again (g_txd_gain_set -1 at the switch). DV its own
-				// level (2026-12-13): the IC-9700 wants about 40 there, 3 in SSB
+				// level (2026-12-13): the IC-9700 wants about 50 there, 3 in SSB
 				if (txd_gain(&rx) != g_txd_gain_set) {
 					g_txd_gain_set = txd_gain(&rx);
 					x6100_remote_tx_gain(g_remote, g_txd_gain_set);

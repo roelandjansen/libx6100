@@ -25,7 +25,7 @@
 #   txdgain=N  the TX audio level to this rig in %, 0-400 (default 3: an IC-7851 with
 #              its LAN input at 50 %; an IC-9700 in SSB too)
 #   txdgaindv=N  the same in DV (2026-12-13), not given: as txdgain. D-STAR wants far
-#              more: an IC-9700 about 40 where SSB has 3
+#              more: an IC-9700 about 50 where SSB has 3
 #
 # Switch on the radio: hold GEN (status page at 0.6 s, the RIG panel at 1.5 s), MFK
 # turn chooses, push switches. Console: `rig` lists, `rig <name>` / `rig local`
@@ -34,5 +34,5 @@
 # Placeholders below: replace them, or start from an empty file.
 
 #IC7851   rig.example.org   50001   operator   secret   txdummy txdgain=3
-#IC9700   rig9700.example.org   50001   operator   secret   txdummy txdgain=3 txdgaindv=40
+#IC9700   rig9700.example.org   50001   operator   secret   txdummy txdgain=3 txdgaindv=50
 #IC705    192.168.1.50      50001   operator   secret
