@@ -225,6 +225,9 @@ void x6100_remote_tx_stats(x6100_remote_t *r, x6100_remote_tx_stats_t *out);
 // The session's TX gain in % (0-400, 100 unchanged; console txdgain)
 void x6100_remote_tx_gain(x6100_remote_t *r, int percent);
 
+// Every CI-V frame to and from the rig in hex on stderr (console civtrace; 2026-12-13)
+void x6100_remote_trace(x6100_remote_t *r, bool on);
+
 // The rig's tuner: tune now (TX rigs only; 0 sent, < 0 refused or no tuner)
 int x6100_remote_tune(x6100_remote_t *r);
 

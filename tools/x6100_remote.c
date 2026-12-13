@@ -1238,6 +1238,11 @@ void x6100_remote_tx_gain(x6100_remote_t *r, int percent)
 	tx_set_mic_gain(r->s, percent);
 }
 
+void x6100_remote_trace(x6100_remote_t *r, bool on)
+{
+	session_set_trace(r->s, on);
+}
+
 //
 // The rig's bands from its wfview rig file: those for IARU region `region` (1-3; the
 // file has some per region, 40 m, 80 m, 2 m, 70 cm) and those for all, each name once,

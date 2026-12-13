@@ -12113,6 +12113,18 @@ static bool console_token(rx_t *rx, const char *t)
 	// txdmute / notxdmute (2026-11-14, a test aid, not saved): --remote-tx-dummy mutes the
 	// speaker while keyed, or not; to find out whether the mute also silences the monitor
 	// on the capture (the rig's TX audio)
+	// civtrace (2026-12-13, a test aid, not saved): every CI-V frame to and from the remote
+	// rig in hex on the console / log, on / off (the D-STAR reads: 20 00 / 01 / 02)
+	if (strcasecmp(t, "civtrace") == 0) {
+		static bool on;
+
+		on = !on;
+		if (g_remote != NULL)
+			x6100_remote_trace(g_remote, on);
+		fprintf(stderr, "\nremote: CI-V trace %s%s\n", on ? "on" : "off", g_remote == NULL ? " (no rig: not now)" : "");
+		return true;
+	}
+
 	// txdlog: the remote TX log line once a second while keyed, on / off
 	if (strcasecmp(t, "txdlog") == 0) {
 		g_txd_log = !g_txd_log;
