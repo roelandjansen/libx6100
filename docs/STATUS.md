@@ -1062,6 +1062,8 @@ Built, not yet tried on the radio (2026-10-25 .. 28):
     connect (with a note on the fallback). --rigs <dir> still overrides. wfserver keeps
     its own set. On the radio: build.sh deploy, then the IC-9700 echo test: the caller
     lines fill.
+    Radio, 2026-12-13: after build.sh deploy the IC-9700's last caller and message show
+    on the head, as in the app.
 
 ## Next steps (suggested order)
 
