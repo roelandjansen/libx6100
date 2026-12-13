@@ -24,6 +24,7 @@
 
 #include "core/audio_decode.h"
 #include "core/audio_rx.h"	/* AUDIO_ROUTE_*: the selected receiver on both sides */
+#include "core/dv.h"		/* dv_distance: a D-STAR caller's distance and bearing */
 #include "core/rig.h"		/* RIG_CONTROLLER_ADDR, for our own ID query */
 #include "core/rigfile.h"	/* rigfile_cmd: the rig has a tuner */
 #include "core/session.h"
@@ -244,6 +245,52 @@ static bool head_mode(const struct radio_mode *rm, x6100_mode_t *m)
 		return true;
 	}
 	return mode_from_icom(rm->num, rm->data, m);
+}
+
+// A call sign field as the rig sends it (8, spaces padded) without its trailing spaces
+static void dv_trim(char *out, size_t size, const char *in)
+{
+	size_t n = strlen(in);
+
+	while (n > 0 && in[n - 1] == ' ')
+		n--;
+	snprintf(out, size, "%.*s", (int) n, in);
+}
+
+// What the rig received in DV (libx6100_app additions 69-71), into the status
+static void dv_status(const struct radio_state *rs, x6100_remote_status_t *st)
+{
+	const int s = rs->dv.rx_status.valid ? rs->dv.rx_status.value : 0;
+	size_t n;
+
+	st->dv_heard = rs->dv.rx_valid && rs->dv.rx_seq != 0;
+	if (!st->dv_heard)
+		return;
+	st->dv_receiving = (s & (RADIO_DV_RX_VOICE | RADIO_DV_RX_SIGNAL)) != 0;
+	st->dv_bk = (s & RADIO_DV_RX_BK) != 0;
+	st->dv_emr = (s & RADIO_DV_RX_EMR) != 0;
+	st->dv_loss = (s & RADIO_DV_RX_LOSS) != 0;
+	st->dv_seen = rs->dv.rx_seen;
+	st->dv_seq = rs->dv.rx_seq;
+	dv_trim(st->dv_call, sizeof(st->dv_call), rs->dv.rx_call);
+	dv_trim(st->dv_note, sizeof(st->dv_note), rs->dv.rx_note);
+	dv_trim(st->dv_ur, sizeof(st->dv_ur), rs->dv.rx_ur);
+	dv_trim(st->dv_r1, sizeof(st->dv_r1), rs->dv.rx_r1);
+	dv_trim(st->dv_r2, sizeof(st->dv_r2), rs->dv.rx_r2);
+	if (rs->dv.rx_msg_valid)
+		dv_trim(st->dv_msg, sizeof(st->dv_msg), rs->dv.rx_msg);
+
+	// The caller's own position (PA3XYZ or PA3XYZ-7), as the app
+	n = strlen(st->dv_call);
+	if (rs->dv.gps_valid && n > 0 && strncmp(rs->dv.gps_call, st->dv_call, n) == 0
+			&& (rs->dv.gps_call[n] == '\0' || rs->dv.gps_call[n] == '-')) {
+		snprintf(st->dv_locator, sizeof(st->dv_locator), "%s", rs->dv.gps_locator);
+		if (rs->dv.my_pos_valid) {
+			dv_distance(rs->dv.my_lat, rs->dv.my_lon, rs->dv.gps_lat, rs->dv.gps_lon, &st->dv_km,
+				&st->dv_bearing);
+			st->dv_dist_valid = true;
+		}
+	}
 }
 
 static int dv_num(const x6100_remote_t *r)
@@ -811,6 +858,7 @@ void x6100_remote_poll(x6100_remote_t *r, x6100_remote_status_t *st)
 		r->streams_ms = t;
 
 	session_get_state(r->s, &rs);
+	dv_status(&rs, st);
 
 	// The core asks the ID at the broadcast address 00 until it knows the rig; the 7851
 	// at times does not answer that while its CI-V stream does flow (2026-11-12: 138

@@ -2208,6 +2208,87 @@ static void dv_fallback(rx_t *rx)
 }
 
 //
+// D-STAR received (2026-12-13, phase 2): the rig's last caller, as the remote status gives
+// it, for the two lines under the split line. from_ms: when last heard here (a new
+// caller, or the signal on); with seen false heard before the connect, no age known
+//
+
+static struct
+{
+	bool heard;
+	bool receiving;
+	bool bk;
+	bool emr;
+	bool loss;
+	bool seen;
+	uint32_t seq;
+	char call[9];
+	char note[5];
+	char ur[9];
+	char r1[9];
+	char msg[21];
+	char loc[7];
+	bool dist;
+	double km;
+	int brg;
+	uint64_t from_ms;
+} g_dv;
+
+#ifdef X6100_REMOTE
+// From the remote status, every pass
+static void dv_take(const x6100_remote_status_t *s)
+{
+	if (s->dv_heard && (s->dv_seq != g_dv.seq || s->dv_receiving))
+		g_dv.from_ms = now_ms();
+	g_dv.heard = s->dv_heard;
+	g_dv.receiving = s->dv_receiving;
+	g_dv.bk = s->dv_bk;
+	g_dv.emr = s->dv_emr;
+	g_dv.loss = s->dv_loss;
+	g_dv.seen = s->dv_seen;
+	g_dv.seq = s->dv_seq;
+	snprintf(g_dv.call, sizeof(g_dv.call), "%s", s->dv_call);
+	snprintf(g_dv.note, sizeof(g_dv.note), "%s", s->dv_note);
+	snprintf(g_dv.ur, sizeof(g_dv.ur), "%s", s->dv_ur);
+	snprintf(g_dv.r1, sizeof(g_dv.r1), "%s", s->dv_r1);
+	snprintf(g_dv.msg, sizeof(g_dv.msg), "%s", s->dv_msg);
+	snprintf(g_dv.loc, sizeof(g_dv.loc), "%s", s->dv_locator);
+	g_dv.dist = s->dv_dist_valid;
+	g_dv.km = s->dv_km;
+	g_dv.brg = s->dv_bearing;
+}
+#endif
+
+// The two lines: PA3XYZ /9700 > CQCQCQ  2m15s ago (RX while receiving, --m--s heard
+// before the connect); R1 PI1UTR G  JO22NC 35 km 154 deg  the message
+static void dv_lines(char *l1, size_t n1, char *l2, size_t n2)
+{
+	char age[48];
+	int k;
+
+	if (g_dv.receiving) {
+		snprintf(age, sizeof(age), "RX%s%s%s", g_dv.bk ? " BK" : "", g_dv.emr ? " EMR" : "", g_dv.loss ? " LOSS" : "");
+	} else if (!g_dv.seen) {
+		snprintf(age, sizeof(age), "--m--s ago");
+	} else {
+		const unsigned s = (unsigned) ((now_ms() - g_dv.from_ms) / 1000u);
+
+		snprintf(age, sizeof(age), "%um%02us ago", s / 60u, s % 60u);
+	}
+	snprintf(l1, n1, "%s%s%s > %s  %s", g_dv.call, g_dv.note[0] != '\0' ? " /" : "", g_dv.note, g_dv.ur, age);
+
+	k = snprintf(l2, n2, "R1 %s", g_dv.r1);
+	if (g_dv.loc[0] != '\0' && k >= 0 && (size_t) k < n2) {
+		if (g_dv.dist)
+			k += snprintf(l2 + k, n2 - (size_t) k, "  %s %.0f km %03d deg", g_dv.loc, g_dv.km, g_dv.brg);
+		else
+			k += snprintf(l2 + k, n2 - (size_t) k, "  %s", g_dv.loc);
+	}
+	if (g_dv.msg[0] != '\0' && k >= 0 && (size_t) k < n2)
+		snprintf(l2 + k, n2 - (size_t) k, "  %s", g_dv.msg);
+}
+
+//
 // Repeater duplex: TX = RX - / + the shift. AUTO (the default) gives -100 kHz in
 // NFM on the 10 m repeater outputs (29.620-29.680 MHz, IARU and US band plans),
 // simplex elsewhere; OFF is always simplex. Split takes precedence: its TX VFO is
@@ -11427,6 +11508,29 @@ overlays:
 	}
 
 	//
+	// D-STAR received (2026-12-13): in DV the rig's last caller under the split / DUP line
+	// (DV through a repeater has DUP on), green while receiving; each line cut to the
+	// scope's width
+	//
+	if (REMOTE_ON && rx->mode == X6100_MODE_DV && g_dv.heard) {
+		char l[2][96];
+		const int room = SW - LBL_W - 16;
+
+		dv_lines(l[0], sizeof(l[0]), l[1], sizeof(l[1]));
+		for (int i = 0; i < 2; i++) {
+			size_t n = strlen(l[i]);
+
+			while (n > 0 && x6100_lcd_text_width(l[i], 2) > room)
+				l[i][--n] = '\0';
+			if (n == 0)
+				continue;
+			x6100_lcd_fill(lcd, LBL_W + 4, SPEC_Y + 44 + 22 * i, x6100_lcd_text_width(l[i], 2) + 8, 18, 0x000000);
+			x6100_lcd_text(lcd, LBL_W + 8, SPEC_Y + 46 + 22 * i, 2, l[i],
+				i == 0 ? (g_dv.receiving ? 0x40E070 : 0xE0E0E0) : SCR_ACCENT);
+		}
+	}
+
+	//
 	// Memory / band scan running (2026-11-20): at the same place, green
 	//
 	if (rscan_running()) {
@@ -16000,6 +16104,7 @@ int main(int argc, char **argv)
 			x6100_remote_status_t rs;
 
 			x6100_remote_poll(g_remote, &rs);
+			dv_take(&rs);	/* D-STAR received, for the lines under the split line */
 
 			if (rs.freq_changed) {
 				set_freq(&rx, rs.freq_hz);	/* the band too (it stayed 20m on 145.5 MHz, 2026-11-14) */

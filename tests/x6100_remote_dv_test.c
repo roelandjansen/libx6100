@@ -117,6 +117,12 @@ static bool to_dv(const x6100_remote_status_t *st)
 	return st->mode_changed && st->mode == X6100_MODE_DV;
 }
 
+// fakerig's heard caller (PA3XYZ /9700 to CQCQCQ via PI1FAK G) with its D-PRS position
+static bool heard(const x6100_remote_status_t *st)
+{
+	return st->dv_heard && strcmp(st->dv_call, "PA3XYZ") == 0 && st->dv_dist_valid;
+}
+
 int main(int argc, char **argv)
 {
 	x6100_remote_cfg_t cfg = { .host = "127.0.0.1", .port = 50001, .user = "u", .pass = "p", .tx_dummy = false };
@@ -159,6 +165,19 @@ int main(int argc, char **argv)
 		run(r, &rx, 2000, &st, NULL);
 		say(argv[3], "status");
 		run(r, &rx, 500, &st, NULL);
+
+		// Phase 2: a caller heard in DV, in the status as the head shows it; fakerig's
+		// position for it (Utrecht) and the rig's own (Amsterdam): some 35 km
+		say(argv[3], "heard PA3XYZ");
+		CHECK(run(r, &rx, 15000, &st, heard));
+		CHECK(strcmp(st.dv_note, "9700") == 0);
+		CHECK(strcmp(st.dv_ur, "CQCQCQ") == 0);
+		CHECK(strcmp(st.dv_r1, "PI1FAK G") == 0);
+		CHECK(strcmp(st.dv_msg, "fakerig heard you") == 0);
+		CHECK(st.dv_receiving && st.dv_seen && st.dv_seq >= 1);
+		CHECK(st.dv_locator[0] != '\0' && st.dv_km > 20.0 && st.dv_km < 60.0);
+		fprintf(stderr, "dv: %s /%s > %s  R1 %s  %s %.0f km %03d deg  %s\n", st.dv_call, st.dv_note, st.dv_ur,
+			st.dv_r1, st.dv_locator, st.dv_km, st.dv_bearing, st.dv_msg);
 	}
 
 	x6100_remote_close(r);

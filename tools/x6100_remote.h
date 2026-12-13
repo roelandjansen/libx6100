@@ -125,6 +125,30 @@ typedef struct
 	uint32_t other_hz;
 	bool other_mode_valid;
 	x6100_mode_t other_mode;
+
+	//
+	// D-STAR received (2026-12-13, while the rig is in DV): the last caller as the rig
+	// reads it, trimmed; dv_seq counts new callers, dv_seen: heard while connected (else
+	// from before the connect, its age unknown). Locator, distance and bearing when the
+	// caller sends its own D-PRS position (and the rig knows its own)
+	//
+	bool dv_heard;
+	bool dv_receiving;		/* voice or signal now */
+	bool dv_bk;
+	bool dv_emr;
+	bool dv_loss;			/* packet loss */
+	bool dv_seen;
+	uint32_t dv_seq;
+	char dv_call[9];
+	char dv_note[5];
+	char dv_ur[9];
+	char dv_r1[9];
+	char dv_r2[9];
+	char dv_msg[21];		/* "" none */
+	char dv_locator[7];		/* "" no position */
+	bool dv_dist_valid;
+	double dv_km;
+	int dv_bearing;
 } x6100_remote_status_t;
 
 typedef struct x6100_remote x6100_remote_t;

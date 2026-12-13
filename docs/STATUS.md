@@ -1047,6 +1047,11 @@ Built, not yet tried on the radio (2026-10-25 .. 28):
     Radio, 2026-12-13: DV shows on the head (IC-9700), set from the head and from the
     rig both ways; switching rigs drops DV (FM on the 7851). Open: the DV key-down with
     --remote-tx-dummy.
+    Phase 2 (2026-12-13): in DV the rig's last caller in two lines under the split / DUP
+    line (PA3XYZ /9700 > CQCQCQ  2m15s ago; R1, locator, distance, bearing, message), green
+    while receiving, --m--s for a caller from before the connect; x6100_remote_status_t
+    dv_*. Host test: the fakerig caller with its D-PRS position (35 km 154 deg). On the
+    radio: the lines in DV, their length on the screen, the age counting.
 
 ## Next steps (suggested order)
 
