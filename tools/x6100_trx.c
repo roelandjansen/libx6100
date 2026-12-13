@@ -11518,7 +11518,7 @@ overlays:
 	if (REMOTE_ON && rx->mode == X6100_MODE_DV && !g_dv.heard) {
 		// Nothing heard since the rig was switched on (it answers FF): said where the
 		// caller will show, dim
-		static const char *const none = "DV  nothing heard yet";
+		static const char *const none = "DV  NOTHING HEARD YET";	/* capitals: the 5x7 font has few lower case */
 
 		x6100_lcd_fill(lcd, LBL_W + 4, SPEC_Y + 44, x6100_lcd_text_width(none, 2) + 8, 18, 0x000000);
 		x6100_lcd_text(lcd, LBL_W + 8, SPEC_Y + 46, 2, none, 0x808080);
@@ -11529,6 +11529,11 @@ overlays:
 		dv_lines(l[0], sizeof(l[0]), l[1], sizeof(l[1]));
 		for (int i = 0; i < 2; i++) {
 			size_t n = strlen(l[i]);
+
+			// In capitals, as the rest of the screen: the 5x7 font has only some lower
+			// case (c d k m z) and drew the others as capitals (NOTHING HEARd)
+			for (char *c = l[i]; *c != '\0'; c++)
+				*c = (char) toupper((unsigned char) *c);
 
 			while (n > 0 && x6100_lcd_text_width(l[i], 2) > room)
 				l[i][--n] = '\0';
