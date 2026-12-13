@@ -275,6 +275,10 @@ void x6100_set_freq(x6100_ctl_t *ctl, int vfo, uint32_t freq)
 
 void x6100_set_mode(x6100_ctl_t *ctl, int vfo, x6100_mode_t mode)
 {
+	// Only the baseband's own modes (2026-12-13): X6100_MODE_DV and anything else out of
+	// range is a head value, never a register value; the register keeps what it had
+	if ((unsigned) mode > X6100_MODE_NFM)
+		return;
 	x6100_ctl_set(ctl, vfo == 0 ? X6100_REG_VFOA_MODE : X6100_REG_VFOB_MODE, mode);
 }
 

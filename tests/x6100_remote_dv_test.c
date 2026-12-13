@@ -1,0 +1,167 @@
+/*
+ * x6100_remote_dv_test.c - x6100_remote's D-STAR mode against fakerig, on the host
+ *
+ * Built and run by tests/remote_dv_test.sh: x6100_remote.c and the libx6100_app core
+ * with gcc, the X6100 audio (ALSA ioctls on the radio) stubbed here. fakerig (wfba2,
+ * tools/fakerig) plays the rig; its console is fed from the fifo given as argv[3].
+ *
+ *   x6100_remote_dv_test <rig dir> <dv|nodv> <fakerig console fifo>
+ *
+ * dv:   an IC-9700: has_dv 1; DV set on the rig shows as X6100_MODE_DV; the head's DV
+ *       goes to the rig as its DV mode (fakerig status: mode 17)
+ * nodv: an IC-785x: has_dv 0
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+
+#include "x6100_pcm.h"
+#include "../tools/x6100_remote.h"
+
+static int G_FAIL;
+
+#define CHECK(c) do { if (!(c)) { fprintf(stderr, "%s:%d: CHECK failed: %s\n", __FILE__, __LINE__, #c); G_FAIL++; } } while (0)
+
+//
+// The X6100 audio, stubbed: playback swallowed at its pace
+//
+
+int x6100_mixer_tx_setup(int card)
+{
+	(void) card;
+	return 0;
+}
+
+int x6100_pcm_open(x6100_pcm_t *pcm, int card, int device, bool capture, unsigned rate, unsigned channels,
+	unsigned period, unsigned periods)
+{
+	(void) card;
+	(void) device;
+	memset(pcm, 0, sizeof(*pcm));
+	pcm->fd = -1;
+	pcm->capture = capture;
+	pcm->rate = rate;
+	pcm->channels = channels;
+	pcm->period = period;
+	pcm->periods = periods;
+	return 0;
+}
+
+ssize_t x6100_pcm_write(x6100_pcm_t *pcm, const int16_t *buf, unsigned frames)
+{
+	(void) buf;
+	usleep((useconds_t) (1000000ull * frames / (pcm->rate != 0 ? pcm->rate : 48000)));
+	return frames;
+}
+
+void x6100_pcm_close(x6100_pcm_t *pcm)
+{
+	(void) pcm;
+}
+
+//
+// Helpers
+//
+
+static long now_ms(void)
+{
+	struct timespec ts;
+
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return ts.tv_sec * 1000L + ts.tv_nsec / 1000000L;
+}
+
+// A line to fakerig's console
+static void say(const char *fifo, const char *line)
+{
+	FILE *fp = fopen(fifo, "w");
+
+	if (fp == NULL) {
+		fprintf(stderr, "cannot open %s\n", fifo);
+		G_FAIL++;
+		return;
+	}
+	fprintf(fp, "%s\n", line);
+	fclose(fp);
+}
+
+// Poll for ms, the UI's push every pass as x6100_trx does; true as soon as done() says so
+static bool run(x6100_remote_t *r, const x6100_remote_rx_t *rx, long ms, x6100_remote_status_t *st,
+	bool (*done)(const x6100_remote_status_t *))
+{
+	const long until = now_ms() + ms;
+
+	while (now_ms() < until) {
+		x6100_remote_apply(r, rx);
+		memset(st, 0, sizeof(*st));
+		x6100_remote_poll(r, st);
+		if (done != NULL && done(st))
+			return true;
+		usleep(20000);
+	}
+	return false;
+}
+
+static bool ready(const x6100_remote_status_t *st)
+{
+	return st->rig_ready;
+}
+
+static bool to_dv(const x6100_remote_status_t *st)
+{
+	return st->mode_changed && st->mode == X6100_MODE_DV;
+}
+
+int main(int argc, char **argv)
+{
+	x6100_remote_cfg_t cfg = { .host = "127.0.0.1", .port = 50001, .user = "u", .pass = "p", .tx_dummy = false };
+	x6100_remote_rx_t rx = { .freq_hz = 145500000, .mode = X6100_MODE_NFM, .filter = 0, .agc = X6100_AGC_FAST };
+	x6100_remote_status_t st;
+	x6100_remote_t *r = NULL;
+	bool dv;
+
+	if (argc != 4 || (strcmp(argv[2], "dv") != 0 && strcmp(argv[2], "nodv") != 0)) {
+		fprintf(stderr, "usage: %s <rig dir> <dv|nodv> <fakerig console fifo>\n", argv[0]);
+		return 2;
+	}
+	cfg.rig_dir = argv[1];
+	dv = strcmp(argv[2], "dv") == 0;
+
+	if (x6100_remote_open(&r, &cfg) != 0) {
+		fprintf(stderr, "x6100_remote_open failed\n");
+		return 1;
+	}
+
+	CHECK(run(r, &rx, 15000, &st, ready));
+	run(r, &rx, 3000, &st, NULL);	/* the start-up reads; our first push answered */
+
+	if (!dv) {
+		CHECK(x6100_remote_has_dv(r) == 0);
+	} else {
+		CHECK(x6100_remote_has_dv(r) == 1);
+
+		// DV set on the rig: the head takes it over as X6100_MODE_DV (by name)
+		say(argv[3], "mode main 17");
+		CHECK(run(r, &rx, 8000, &st, to_dv));
+		rx.mode = X6100_MODE_DV;
+
+		// The head to FM and back to DV: fakerig's status shows the mode it has
+		run(r, &rx, 1500, &st, NULL);
+		rx.mode = X6100_MODE_NFM;
+		run(r, &rx, 2000, &st, NULL);
+		say(argv[3], "status");
+		rx.mode = X6100_MODE_DV;
+		run(r, &rx, 2000, &st, NULL);
+		say(argv[3], "status");
+		run(r, &rx, 500, &st, NULL);
+	}
+
+	x6100_remote_close(r);
+	printf("x6100_remote_dv_test %s: %s\n", argv[2], G_FAIL == 0 ? "ok" : "FAILED");
+	return G_FAIL == 0 ? 0 : 1;
+}
