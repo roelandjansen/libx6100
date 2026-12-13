@@ -1044,6 +1044,9 @@ Built, not yet tried on the radio (2026-10-25 .. 28):
     DV. Host test: `FAKERIG=.../fakerig tests/remote_dv_test.sh` (fakerig as IC-9700 and
     IC-785x). On the radio: the key cycle on the 9700, DV RX audio, a DV key-down with
     --remote-tx-dummy (DATA OFF MOD LAN in DV), and FM after switching to the 7851.
+    Radio, 2026-12-13: DV shows on the head (IC-9700), set from the head and from the
+    rig both ways; switching rigs drops DV (FM on the 7851). Open: the DV key-down with
+    --remote-tx-dummy.
 
 ## Next steps (suggested order)
 
