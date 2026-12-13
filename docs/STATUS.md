@@ -1053,6 +1053,16 @@ Built, not yet tried on the radio (2026-10-25 .. 28):
     dv_*. Host test: the fakerig caller with its D-PRS position (35 km 154 deg). On the
     radio: the lines in DV, their length on the screen, the age counting.
 
+76. Rig files of our own for the remote head (2026-12-13): x6100_trx read wfserver's plain
+    wfview set (/opt/wfserver/share/wfview/rigs), which has no DV RX commands, so the
+    D-STAR caller lines (item 75, phase 2) stayed at NOTHING HEARD YET while the app, with
+    its own rigs, showed the callers. build.sh deploy and the dist now install
+    libx6100_app's rigs/*.rig in /root/x6100_rigs; x6100_trx reads from there, falls back
+    to wfserver's set when the directory is missing and prints the directory at the first
+    connect (with a note on the fallback). --rigs <dir> still overrides. wfserver keeps
+    its own set. On the radio: build.sh deploy, then the IC-9700 echo test: the caller
+    lines fill.
+
 ## Next steps (suggested order)
 
 1. Radio checks above; the 2026-10-27 evening checklist (scope panel, fixed edges, wfview
