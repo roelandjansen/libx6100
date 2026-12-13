@@ -1250,7 +1250,13 @@ static const char *g_remote_note = "REMOTE RX";	/* remote head: the note that st
 
 #ifdef X6100_REMOTE
 static bool g_remote_req;		/* --remote: control head for a remote Icom, receive only */
-static x6100_remote_cfg_t g_remote_cfg = { .rig_dir = "/opt/wfserver/share/wfview/rigs" };
+/* rig files (2026-12-13): libx6100_app's set, deployed to C_RIG_DIR_OWN, carries the
+   commands the core adds (DV RX ..., memory write ...); wfserver's plain wfview set is the
+   fallback. --rigs overrides both */
+#define C_RIG_DIR_OWN	"/root/x6100_rigs"
+#define C_RIG_DIR_WFS	"/opt/wfserver/share/wfview/rigs"
+static x6100_remote_cfg_t g_remote_cfg = { .rig_dir = NULL };
+static bool g_rig_dir_logged;	/* the directory in use, printed once */
 static x6100_remote_t *g_remote;
 static bool g_remote_up;		/* link up and the rig file loaded (main loop, from the poll) */
 static bool g_txd_keyed;		/* --remote-tx-dummy: the rig keyed by us */
@@ -1888,6 +1894,20 @@ static bool rig_open_poll(x6100_ctl_t *ctl, rx_t *rx, uint64_t t)
 
 	if (g_rig_cur == RIG_LOCAL || g_remote != NULL || g_remote_try_at == 0 || t < g_remote_try_at)
 		return false;
+
+	if (g_remote_cfg.rig_dir == NULL) {	/* no --rigs: our own set when deployed */
+		struct stat st;
+
+		g_remote_cfg.rig_dir = stat(C_RIG_DIR_OWN, &st) == 0 && S_ISDIR(st.st_mode)
+			? C_RIG_DIR_OWN : C_RIG_DIR_WFS;
+	}
+
+	if (!g_rig_dir_logged) {
+		g_rig_dir_logged = true;
+		fprintf(stderr, "\nremote: rig files from %s%s\n", g_remote_cfg.rig_dir,
+			strcmp(g_remote_cfg.rig_dir, C_RIG_DIR_WFS) == 0
+			? " (wfserver's set: no DV RX commands, D-STAR receive stays empty)" : "");
+	}
 
 	if ((rc = x6100_remote_open(&g_remote, &g_remote_cfg)) == 0) {
 		g_remote_try_at = 0;
@@ -11932,7 +11952,8 @@ static void help_options(FILE *fp, const char *argv0)
 		"                    its own for a test (CMDLINE, not saved); receive only unless:\n"
 		"  --remote-tx-dummy with --remote: TX on the rig with the X6100 mic (txdummy in remote.conf).\n"
 		"                    The X6100 keys itself at 0.1 W: A DUMMY LOAD ON ITS ANTENNA PORT\n"
-		"  --rigs <dir>      wfview .rig files for --remote (default /opt/wfserver/share/wfview/rigs)\n"
+		"  --rigs <dir>      .rig files for --remote (default /root/x6100_rigs, else\n"
+		"                    /opt/wfserver/share/wfview/rigs)\n"
 #endif
 		"  --cat[=baud|pty]  CI-V on the DEV port (4800-19200), or the pty only\n"
 		"  --cat-log         print CI-V commands and refusals\n"

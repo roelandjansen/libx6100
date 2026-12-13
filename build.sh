@@ -300,6 +300,13 @@ deploy() {
 		printf '%s\n' 'deployed X6100.rig and X6200.rig (reserved) to /opt/wfserver/share/wfview/rigs (wfserver reads them at its start)'
 	fi
 
+	# x6100_trx's own rig files for --remote (2026-12-13): libx6100_app's, which carry the
+	# core's additions (DV RX ..., memory write ...); wfserver's plain wfview set lacked
+	# them, so D-STAR receive never polled. wfserver keeps its own set
+	ssh -- "${G_HOST}" "mkdir -p ${C_TRX_RIGS}"
+	scp -q -- third_party/libx6100_app/rigs/*.rig "${G_HOST}:${C_TRX_RIGS}/"
+	printf 'deployed the rig files of libx6100_app to %s (x6100_trx --remote)\n' "${C_TRX_RIGS}"
+
 	# Built only with cmake present: copied when there
 	if [[ -f "${C_OUT}/x6100_liquid" ]]; then
 		scp -q -- "${C_OUT}/x6100_liquid" "${G_HOST}:/root/"
@@ -568,6 +575,8 @@ make_dist() {
 	mkdir -p -- "${L_PAY}/root/x6100_dist" "${L_PAY}/etc/init.d"
 
 	install -m 755 -- "${C_OUT}/x6100_trx" scripts/x6100_ui.sh scripts/x6100_giveaway.sh "${L_PAY}/root/"
+	install -d -m 755 -- "${L_PAY}${C_TRX_RIGS}"
+	install -m 644 -- third_party/libx6100_app/rigs/*.rig "${L_PAY}${C_TRX_RIGS}/"	# x6100_trx --remote (2026-12-13)
 	install -m 644 -- docs/x6100_trx_quickref.md "${L_PAY}/root/"
 	install -m 755 -- scripts/S96x6100_trx "${L_PAY}/etc/init.d/"
 	install -m 755 -- scripts/dist/post_install.sh "${L_PAY}/root/x6100_dist/"
@@ -627,6 +636,7 @@ readonly C_SETTINGS=(x6100_trx.conf x6100_trx.state filters.conf memories.conf b
 readonly C_REMOTE_CONF="remote.conf"	# remote rigs with passwords: copied apart, mode 600 (remote_conf_restore)
 readonly C_NM_DIR="/etc/NetworkManager/system-connections"
 readonly C_WFS_DIR="/opt/wfserver"
+readonly C_TRX_RIGS="/root/x6100_rigs"	# x6100_trx's rig files (libx6100_app's), for --remote (2026-12-13)
 
 G_ARGV=("$@")	# the arguments as given, for the restart after a pull that changed build.sh
 G_HOST="${X6100_HOST:-root@x6100}"
