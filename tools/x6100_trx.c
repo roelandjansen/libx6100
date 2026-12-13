@@ -2240,6 +2240,9 @@ static void dv_take(const x6100_remote_status_t *s)
 {
 	if (s->dv_heard && (s->dv_seq != g_dv.seq || s->dv_receiving))
 		g_dv.from_ms = now_ms();
+	if (s->dv_heard && (s->dv_seq != g_dv.seq || strcmp(s->dv_call, g_dv.call) != 0))	/* a new caller: the log too */
+		fprintf(stderr, "\ndv: %s%s%s > %s  R1 %s%s%s\n", s->dv_call, s->dv_note[0] != '\0' ? " /" : "", s->dv_note,
+			s->dv_ur, s->dv_r1, s->dv_seen ? "" : "  (heard before the connect)", s->dv_receiving ? "  receiving" : "");
 	g_dv.heard = s->dv_heard;
 	g_dv.receiving = s->dv_receiving;
 	g_dv.bk = s->dv_bk;
@@ -11512,7 +11515,14 @@ overlays:
 	// (DV through a repeater has DUP on), green while receiving; each line cut to the
 	// scope's width
 	//
-	if (REMOTE_ON && rx->mode == X6100_MODE_DV && g_dv.heard) {
+	if (REMOTE_ON && rx->mode == X6100_MODE_DV && !g_dv.heard) {
+		// Nothing heard since the rig was switched on (it answers FF): said where the
+		// caller will show, dim
+		static const char *const none = "DV  nothing heard yet";
+
+		x6100_lcd_fill(lcd, LBL_W + 4, SPEC_Y + 44, x6100_lcd_text_width(none, 2) + 8, 18, 0x000000);
+		x6100_lcd_text(lcd, LBL_W + 8, SPEC_Y + 46, 2, none, 0x808080);
+	} else if (REMOTE_ON && rx->mode == X6100_MODE_DV) {
 		char l[2][96];
 		const int room = SW - LBL_W - 16;
 
