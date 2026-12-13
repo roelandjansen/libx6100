@@ -1045,8 +1045,10 @@ Built, not yet tried on the radio (2026-10-25 .. 28):
     IC-785x). On the radio: the key cycle on the 9700, DV RX audio, a DV key-down with
     --remote-tx-dummy (DATA OFF MOD LAN in DV), and FM after switching to the 7851.
     Radio, 2026-12-13: DV shows on the head (IC-9700), set from the head and from the
-    rig both ways; switching rigs drops DV (FM on the 7851). Open: the DV key-down with
-    --remote-tx-dummy.
+    rig both ways; switching rigs drops DV (FM on the 7851). The DV key-down: below.
+    Radio, 2026-12-13: the DV key-down with --remote-tx-dummy works (the 9700 takes DATA
+    OFF MOD = LAN in DV, the echo test plays it back); the level wants txdgain 40 or more
+    on the 9700 (3, the 7851's, is far too low in DV): txdgain=40 on its remote.conf line.
     Phase 2 (2026-12-13): in DV the rig's last caller in two lines under the split / DUP
     line (PA3XYZ /9700 > CQCQCQ  2m15s ago; R1, locator, distance, bearing, message), green
     while receiving; a caller from before the connect is not shown (NOTHING HEARD YET until
