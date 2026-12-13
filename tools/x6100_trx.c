@@ -1269,6 +1269,7 @@ static bool g_txd_log;			/* the TX log line once a second while keyed (console t
 static int g_txd_moni = 100;		/* --remote-tx-dummy: monitor level while keyed, 0-100 (console txdmoni; 100 the best voice over the crackle, 2026-11-14) */
 static int g_txd_boost = -1;		/* ... codec Mic1 boost 0-7 for the capture, -1 as for RX (console txdboost) */
 static int g_txd_gain = 3;		/* ... the session's TX gain in %, 0-400 (console txdgain; 3 drives the 7851 with its LAN input at 50 %, 2026-11-14) */
+static int g_txd_gain_dv = -1;	/* ... in DV (2026-12-13: the IC-9700 wants 40, SSB 3), -1: as txdgain (txdgaindv=N, console txdgaindv) */
 static int g_txd_boost_set = -1;	/* the Mic1 boost as last set on the codec, -1 not known */
 
 // --remote-tx-dummy: the X6100 keys itself at 0.1 W into a dummy load, its monitor
@@ -1461,7 +1462,7 @@ static void txd_clean(int16_t *stereo, size_t frames)
 
 //
 // Rig profiles (2026-11-14): RIG_CONF lists the remote Icoms, one a line:
-//   <name> <host> <udp port> <user> <password> [txdummy] [txdgain=N]
+//   <name> <host> <udp port> <user> <password> [txdummy] [txdgain=N] [txdgaindv=N]
 // '#' starts a comment. Mode 0600 (passwords in plain text): readable by others and
 // x6100_trx leaves the whole file unused. LOCAL (the X6100 itself) is always there,
 // first; the RIG panel (GEN held RIG_PRESS_MS) and console `rig` switch at run time,
@@ -1495,6 +1496,7 @@ typedef struct
 	char pass[64];
 	bool tx_dummy;
 	int txdgain;			/* -1: as it is */
+	int txdgaindv;			/* in DV; -1: as txdgain */
 	char err[48];			/* not usable: why ("" usable) */
 } rig_prof_t;
 
@@ -1670,6 +1672,7 @@ static void rig_parse(rig_prof_t *p, char *line)
 
 	memset(p, 0, sizeof(*p));
 	p->txdgain = -1;
+	p->txdgaindv = -1;
 
 	for (char *t = strtok_r(line, " \t\r\n", &save); t != NULL; t = strtok_r(NULL, " \t\r\n", &save)) {
 		if (n < 5) {
@@ -1679,6 +1682,8 @@ static void rig_parse(rig_prof_t *p, char *line)
 
 		if (strcasecmp(t, "txdummy") == 0) {
 			p->tx_dummy = true;
+		} else if (strncasecmp(t, "txdgaindv=", 10) == 0 && atoi(t + 10) >= 0 && atoi(t + 10) <= 400) {
+			p->txdgaindv = atoi(t + 10);
 		} else if (strncasecmp(t, "txdgain=", 8) == 0 && atoi(t + 8) >= 0 && atoi(t + 8) <= 400) {
 			p->txdgain = atoi(t + 8);
 		} else {
@@ -1856,6 +1861,8 @@ static void rig_enter(rx_t *rx, int i)
 
 	if (p->txdgain >= 0)
 		g_txd_gain = p->txdgain;
+
+	g_txd_gain_dv = p->txdgaindv;	/* not given: DV as the rest */
 
 	rband_reset();	/* this rig's bands, read at the first band key */
 	g_rig_cur = i;
@@ -2546,6 +2553,14 @@ static x6100_mode_t tx_mode(const rx_t *rx)
 {
 	return rx->split ? rx->b_mode : rx->mode;
 }
+
+#ifdef X6100_REMOTE
+// The TX gain to the rig in %, by the TX mode: DV its own when given (2026-12-13)
+static int txd_gain(const rx_t *rx)
+{
+	return tx_mode(rx) == X6100_MODE_DV && g_txd_gain_dv >= 0 ? g_txd_gain_dv : g_txd_gain;
+}
+#endif
 
 //
 // Push the receiver state into the register shadow. While keyed (or while the
@@ -13372,6 +13387,14 @@ static bool console_line(rx_t *rx, char *line)
 			continue;
 		}
 
+		// In DV (2026-12-13), -1: as txdgain
+		if (strcasecmp(t, "txdgaindv") == 0) {
+			want_lvl = &g_txd_gain_dv;
+			lvl_min = -1;
+			lvl_max = 400;
+			continue;
+		}
+
 		// The gate threshold in dBFS after the band-pass, 0 = no gate (see txd_clean)
 		if (strcasecmp(t, "txdgate") == 0) {
 			want_lvl = &g_txd_gate_db;
@@ -15280,6 +15303,7 @@ int main(int argc, char **argv)
 
 				memset(p, 0, sizeof(*p));
 				p->txdgain = -1;
+				p->txdgaindv = -1;
 				snprintf(p->name, sizeof(p->name), "CMDLINE");
 
 				if (!rig_copy(p->host, sizeof(p->host), argv[i + 1]) || !rig_copy(p->user, sizeof(p->user), argv[i + 3])
@@ -16305,11 +16329,12 @@ int main(int argc, char **argv)
 				if (g_txd_keyed)
 					x6100_remote_ptt_alive(g_remote);
 
-				// Console txdgain / txdboost, live (txdmoni goes with apply); a new
-				// session gets it again (g_txd_gain_set -1 at the switch)
-				if (g_txd_gain != g_txd_gain_set) {
-					x6100_remote_tx_gain(g_remote, g_txd_gain);
-					g_txd_gain_set = g_txd_gain;
+				// Console txdgain / txdgaindv / txdboost, live (txdmoni goes with apply);
+				// a new session gets it again (g_txd_gain_set -1 at the switch). DV its own
+				// level (2026-12-13): the IC-9700 wants about 40 there, 3 in SSB
+				if (txd_gain(&rx) != g_txd_gain_set) {
+					g_txd_gain_set = txd_gain(&rx);
+					x6100_remote_tx_gain(g_remote, g_txd_gain_set);
 				}
 
 				if (apcm_open) {
@@ -16340,12 +16365,12 @@ int main(int argc, char **argv)
 						fprintf(stderr, "\nremote TX: capture %u frames %.1f dBFS, sent peak %.1f dBFS (after gain), %u packets %u blocks, "
 							"last block peak %.1f rms %.1f dBFS, overruns %u, tx %s, speaker %s, moni %d boost %d gain %d%%, band-pass %s gate %d dBFS, codec 0x%02x %u Hz\n",
 							g_txd_cap_n, rms > 0.0 ? 20.0 * log10(rms) : -120.0,
-							g_txd_out_pk > 0.0 && g_txd_gain > 0 ? 20.0 * log10(g_txd_out_pk * g_txd_gain / 100.0) : -120.0,
+							g_txd_out_pk > 0.0 && g_txd_gain_set > 0 ? 20.0 * log10(g_txd_out_pk * g_txd_gain_set / 100.0) : -120.0,
 							ts.packets, ts.blocks,
 							ts.peak > 0.0f ? 20.0 * log10(ts.peak) : -120.0,
 							ts.rms > 0.0f ? 20.0 * log10(ts.rms) : -120.0, ts.overruns,
 							ts.available ? "available" : "NOT available", g_txd_mute ? "muted" : "on", g_txd_moni,
-							g_txd_boost_set, g_txd_gain, g_txd_bp ? "on" : "off", g_txd_gate_db, ts.codec, ts.rate);
+							g_txd_boost_set, g_txd_gain_set, g_txd_bp ? "on" : "off", g_txd_gate_db, ts.codec, ts.rate);
 					g_txd_cap_sq = 0.0;
 					g_txd_cap_n = 0;
 					g_txd_out_pk = 0.0;
