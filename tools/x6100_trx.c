@@ -5486,7 +5486,7 @@ static bool on_long_key(rx_t *rx, int key)
 		return true;
 	case X6100_KEY_F5:
 		if (rx->mode == X6100_MODE_DV && !rx->fedit)	/* DV: no filter to set (2026-12-13) */
-			break;
+			return true;	/* taken, nothing done (a break fell off the end: no return value) */
 		rx->fedit = !rx->fedit;
 		rx->fedit_since = now_ms();
 
