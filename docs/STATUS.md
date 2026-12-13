@@ -1067,6 +1067,8 @@ Built, not yet tried on the radio (2026-10-25 .. 28):
     on the head, as in the app.
     The IC-9700 showed the echo test's PI1UTR /ECHO from before the connect, at --m--s ago:
     such an old caller is no longer shown, in x6100_trx and the app.
+    Radio, 2026-12-13: NOTHING HEARD YET after the connect; the echo test then shows the
+    caller green while receiving, the message, and the age counting after.
 
 ## Next steps (suggested order)
 
