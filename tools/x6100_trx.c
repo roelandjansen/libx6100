@@ -10,7 +10,7 @@
  *   MFK knob       RF gain or TX power; long press MFK: switch function,
  *                  short press: RF gain 100 / TX power 5.0 W
  *   BAND- / BAND+  previous / next band, last frequency per band kept
- *   SSB / CW / AM-FM   USB<->LSB / CW<->CWR / AM<->NFM
+ *   SSB / CW / AM-FM   USB<->LSB / CW<->CWR / AM<->NFM (remote D-STAR rig: AM->NFM->DV->AM)
  *   PRE            preamp on/off; long press: attenuator on/off
  *   F1             scope CENTER <-> SCROLL-C, or FIX <-> SCROLL-F when in FIX
  *   F1 long        scope CENTER family <-> FIX family (fixed window; SCROLL-F slides at the edges)
@@ -874,9 +874,9 @@ static int open_inputs(int fds[IN_COUNT])
 
 static const char *mode_name(x6100_mode_t mode)
 {
-	static const char *names[] = { "LSB", "LSB-D", "USB", "USB-D", "CW", "CWR", "AM", "NFM" };
+	static const char *names[] = { "LSB", "LSB-D", "USB", "USB-D", "CW", "CWR", "AM", "NFM", "DV" };
 
-	return (unsigned) mode < 8 ? names[mode] : "?";
+	return (unsigned) mode < sizeof(names) / sizeof(names[0]) ? names[mode] : "?";
 }
 
 // What the CAT address makes us: the IC-705 (wfview IC-705 rig) or ourselves (X6100.rig)
@@ -1007,7 +1007,7 @@ static bool g_fil_dirty;
 
 static fgroup_t mode_group(x6100_mode_t mode)
 {
-	switch (mode) {
+	switch ((int) mode) {	/* int: X6100_MODE_DV is outside the enum */
 	case X6100_MODE_LSB_DIG:
 	case X6100_MODE_USB_DIG:
 		return FG_SSBD;
@@ -1017,6 +1017,7 @@ static fgroup_t mode_group(x6100_mode_t mode)
 	case X6100_MODE_AM:
 		return FG_AM;
 	case X6100_MODE_NFM:
+	case X6100_MODE_DV:	/* remote D-STAR: FM's filter, AGC and panel rules (one fixed filter) */
 		return FG_FM;
 	default:
 		return FG_SSB;
@@ -2094,7 +2095,7 @@ static bool remote_band_step(rx_t *rx, int dir)
 				f = rx->band_freq[k];
 		}
 
-		m = rx->mode == X6100_MODE_NFM || rx->mode == X6100_MODE_AM ? rx->mode
+		m = rx->mode == X6100_MODE_NFM || rx->mode == X6100_MODE_AM || rx->mode == X6100_MODE_DV ? rx->mode
 			: f < 10000000 ? X6100_MODE_LSB : X6100_MODE_USB;
 	}
 
@@ -2178,6 +2179,33 @@ static void rig_panel_open(rx_t *rx)
 #define REMOTE_ON	false
 #define TXD_ON		false
 #endif
+
+//
+// D-STAR on the remote rig (2026-12-13): 1 its rig file has DV (IC-9700, IC-705,
+// IC-905), 0 not (or LOCAL, or the receive-only build), -1 not known yet (connecting)
+//
+
+static int rig_dv(void)
+{
+#ifdef X6100_REMOTE
+	if (REMOTE_ON && g_remote != NULL)
+		return x6100_remote_has_dv(g_remote);
+#endif
+	return 0;
+}
+
+// DV only where the rig has it: on LOCAL, or a rig known to have none, a DV mode (a
+// memory, the console, the RIG panel's switch) falls back to NFM. Not while the rig file
+// is still to come: the head would send FM to a rig that is in DV
+static void dv_fallback(rx_t *rx)
+{
+	if (rig_dv() != 0)
+		return;
+	if (rx->mode == X6100_MODE_DV)
+		rx->mode = X6100_MODE_NFM;
+	if (rx->b_mode == X6100_MODE_DV)
+		rx->b_mode = X6100_MODE_NFM;
+}
 
 //
 // Repeater duplex: TX = RX - / + the shift. AUTO (the default) gives -100 kHz in
@@ -2656,13 +2684,21 @@ static int start_refresh(x6100_ctl_t *ctl)
 }
 
 
+// The mode the baseband gets (2026-12-13): the head's own modes as they are; the remote
+// rig's D-STAR (X6100_MODE_DV, no baseband mode) as NFM, so keyed into the dummy the
+// monitor carries the mic as in FM. The one place a head mode turns into a register value
+static x6100_mode_t bb_mode(x6100_mode_t m)
+{
+	return m == X6100_MODE_DV ? X6100_MODE_NFM : m;
+}
+
 static void apply_local(x6100_ctl_t *ctl, const x6100_cal_t *cal, const rx_t *rx)
 {
 	uint32_t low, high;
 	bool keyed = rx->ptt || rx->tuning || rx->bb_tx || rx->send != SEND_NONE
 		|| (ctl->sent[X6100_REG_FLAGS] & (X6100_FLAG_IPTT | X6100_FLAG_ATU_TUNE | X6100_FLAG_CODEC_TX | X6100_FLAG_SWRSCAN));
 	uint32_t hz = keyed ? (rx->tx_hz_ovr != 0 ? rx->tx_hz_ovr : tx_hz(rx)) : rx_hz(rx);
-	x6100_mode_t mode = keyed ? (rx->tx_mode_ovr >= 0 ? (x6100_mode_t) rx->tx_mode_ovr : tx_mode(rx)) : rx->mode;
+	x6100_mode_t mode = bb_mode(keyed ? (rx->tx_mode_ovr >= 0 ? (x6100_mode_t) rx->tx_mode_ovr : tx_mode(rx)) : rx->mode);
 
 	g_keyed_hz = keyed ? hz : 0;
 
@@ -3180,7 +3216,7 @@ static mem_t g_mem[MEM_COUNT + 1];	/* index = channel number; 0 unused */
 static void mem_save(void)
 {
 	static const char *mn[] = { [X6100_MODE_LSB] = "lsb", [X6100_MODE_USB] = "usb", [X6100_MODE_CW] = "cw",
-		[X6100_MODE_CWR] = "cwr", [X6100_MODE_AM] = "am", [X6100_MODE_NFM] = "nfm" };
+		[X6100_MODE_CWR] = "cwr", [X6100_MODE_AM] = "am", [X6100_MODE_NFM] = "nfm", [X6100_MODE_DV] = "dv" };
 	char tmp[] = MEM_PATH ".tmp";
 	FILE *fp;
 
@@ -5175,7 +5211,11 @@ static bool on_key(rx_t *rx, int key)
 		am_mode(rx, rx->mode == X6100_MODE_CW ? X6100_MODE_CWR : X6100_MODE_CW);
 		break;
 	case X6100_KEY_AMFM:
-		am_mode(rx, rx->mode == X6100_MODE_AM ? X6100_MODE_NFM : X6100_MODE_AM);
+		// AM -> FM -> DV -> AM on a remote rig with D-STAR (2026-12-13), else AM <-> FM
+		if (rx->mode == X6100_MODE_NFM && rig_dv() == 1)
+			am_mode(rx, X6100_MODE_DV);
+		else
+			am_mode(rx, rx->mode == X6100_MODE_AM ? X6100_MODE_NFM : X6100_MODE_AM);
 		break;
 	case X6100_KEY_PRE:
 		rx->att = !rx->att;	/* short: ATT, the one used more (2026-11-04; was PRE) */
@@ -5255,7 +5295,8 @@ static bool on_key(rx_t *rx, int key)
 		rx->meter = (rx->meter + 1) % 3;
 		break;
 	case X6100_KEY_F5:
-		rx->fil = (rx->fil + 1) % 3;
+		if (rx->mode != X6100_MODE_DV)	/* DV: the rig's one fixed filter (2026-12-13) */
+			rx->fil = (rx->fil + 1) % 3;
 		break;
 	case X6100_KEY_MFK_PUSH:
 		if (rx->mfk_pwr) {
@@ -5360,6 +5401,8 @@ static bool on_long_key(rx_t *rx, int key)
 		rx->sedit_since = now_ms();
 		return true;
 	case X6100_KEY_F5:
+		if (rx->mode == X6100_MODE_DV && !rx->fedit)	/* DV: no filter to set (2026-12-13) */
+			break;
 		rx->fedit = !rx->fedit;
 		rx->fedit_since = now_ms();
 
@@ -6977,7 +7020,7 @@ static void passband(const rx_t *rx, int *lo, int *hi)
 
 	rx_filter(rx, &low, &high);
 
-	switch (rx->mode) {
+	switch ((int) rx->mode) {	/* int: X6100_MODE_DV is outside the enum */
 	case X6100_MODE_LSB:
 	case X6100_MODE_LSB_DIG:
 	case X6100_MODE_CWR:
@@ -6994,6 +7037,7 @@ static void passband(const rx_t *rx, int *lo, int *hi)
 		break;
 	}
 	case X6100_MODE_NFM:
+	case X6100_MODE_DV:	/* remote D-STAR: symmetric, as FM */
 		*lo = -(int) high;
 		*hi = (int) high;
 		break;
@@ -11362,7 +11406,7 @@ overlays:
 	//
 	if (tx_apart(rx)) {
 		static const char *mn[] = { [X6100_MODE_LSB] = "LSB", [X6100_MODE_USB] = "USB", [X6100_MODE_CW] = "CW",
-			[X6100_MODE_CWR] = "CWR", [X6100_MODE_AM] = "AM", [X6100_MODE_NFM] = "NFM" };
+			[X6100_MODE_CWR] = "CWR", [X6100_MODE_AM] = "AM", [X6100_MODE_NFM] = "NFM", [X6100_MODE_DV] = "DV" };
 		char m[48] = "";
 		int n = 0;
 		uint32_t f = tx_hz(rx);
@@ -11816,7 +11860,7 @@ static bool console_token(rx_t *rx, const char *t)
 
 	static const struct { const char *name; x6100_mode_t mode; } modes[] = {
 		{ "lsb", X6100_MODE_LSB }, { "usb", X6100_MODE_USB }, { "cw", X6100_MODE_CW },
-		{ "cwr", X6100_MODE_CWR }, { "am", X6100_MODE_AM }, { "nfm", X6100_MODE_NFM },
+		{ "cwr", X6100_MODE_CWR }, { "am", X6100_MODE_AM }, { "nfm", X6100_MODE_NFM }, { "dv", X6100_MODE_DV },
 	};
 	static const struct { const char *name; x6100_agc_t agc; } agcs[] = {
 		{ "off", X6100_AGC_OFF }, { "slow", X6100_AGC_SLOW }, { "fast", X6100_AGC_FAST }, { "auto", X6100_AGC_AUTO },
@@ -13262,7 +13306,7 @@ static void conf_load(rx_t *rx, const char *path, bool quiet)
 static void state_write(const rx_t *rx)
 {
 	static const char *modes[] = { [X6100_MODE_LSB] = "lsb", [X6100_MODE_USB] = "usb", [X6100_MODE_CW] = "cw",
-		[X6100_MODE_CWR] = "cwr", [X6100_MODE_AM] = "am", [X6100_MODE_NFM] = "nfm" };
+		[X6100_MODE_CWR] = "cwr", [X6100_MODE_AM] = "am", [X6100_MODE_NFM] = "nfm", [X6100_MODE_DV] = "dv" };
 	static const char *agcs[] = { [X6100_AGC_OFF] = "off", [X6100_AGC_SLOW] = "slow",
 		[X6100_AGC_FAST] = "fast", [X6100_AGC_AUTO] = "auto" };
 	static const char *scopes[] = { [SCOPE_CENTER] = "center", [SCOPE_CENTER_S] = "scrollc",
@@ -15517,7 +15561,7 @@ int main(int argc, char **argv)
 		const bool want_txd = TXD_ON && rx.ptt;
 
 		if ((want_scope || want_cwd || want_txd) && !apcm_open) {
-			int boost = rx.mode == X6100_MODE_AM || rx.mode == X6100_MODE_NFM ? 0 : 1;	/* as x6100_audio */
+			int boost = rx.mode == X6100_MODE_AM || rx.mode == X6100_MODE_NFM || rx.mode == X6100_MODE_DV ? 0 : 1;	/* as x6100_audio */
 
 #ifdef X6100_REMOTE
 			if (want_txd && g_txd_boost >= 0)
@@ -15778,7 +15822,7 @@ int main(int argc, char **argv)
 		// A mod input on USB: route the codec once for a Linux audio program (wfserver):
 		// capture carries the RX audio, playback goes to the modulator
 		if ((g_modin[0] || g_modin[1]) && !codec_routed) {
-			int boost = rx.mode == X6100_MODE_AM || rx.mode == X6100_MODE_NFM ? 0 : 1;	/* as x6100_audio */
+			int boost = rx.mode == X6100_MODE_AM || rx.mode == X6100_MODE_NFM || rx.mode == X6100_MODE_DV ? 0 : 1;	/* as x6100_audio */
 
 			g_sql_cap = -1;	/* rx_setup turns the capture on: the squelch sets it again */
 
@@ -16117,7 +16161,7 @@ int main(int argc, char **argv)
 				}
 
 				if (apcm_open) {
-					int boost = rx.mode == X6100_MODE_AM || rx.mode == X6100_MODE_NFM ? 0 : 1;
+					int boost = rx.mode == X6100_MODE_AM || rx.mode == X6100_MODE_NFM || rx.mode == X6100_MODE_DV ? 0 : 1;
 
 					if (rx.ptt && g_txd_boost >= 0)
 						boost = g_txd_boost;
@@ -16170,7 +16214,8 @@ int main(int argc, char **argv)
 			dirty = true;
 		}
 
-		// Every pass: RX / TX frequency follows PTT (split, RIT, XIT)
+		// Every pass: RX / TX frequency follows PTT (split, RIT, XIT); DV only on a rig with it
+		dv_fallback(&rx);
 		apply(&ctl, &cal, &rx);
 		apply_flags(&ctl, &rx);
 

@@ -1034,6 +1034,16 @@ Built, not yet tried on the radio (2026-10-25 .. 28):
     standby) and an MFK hold switches it on (before, the standby link counted as on and
     the hold offered off). SIGKILL cannot be caught: the rig drops the session after its
     own timeout then.
+75. D-STAR as a remote head, phase 1 (2026-12-13, docs plan: x6100_remote_dv_plan): on an
+    IC-9700, IC-705 or IC-905 the AM/FM key goes AM -> NFM -> DV -> AM; DV set on the rig
+    shows as DV (by the rig file's mode name: its number differs per rig). The baseband
+    never gets DV: X6100_MODE_DV is a head value, bb_mode() puts NFM on the baseband
+    (keyed into the dummy the monitor carries the mic as in FM), x6100_set_mode() refuses
+    anything past NFM. On LOCAL or a rig without DV a DV mode (memory, console) falls back
+    to NFM; not while the rig file is still to come. F5 and the filter panel do nothing in
+    DV. Host test: `FAKERIG=.../fakerig tests/remote_dv_test.sh` (fakerig as IC-9700 and
+    IC-785x). On the radio: the key cycle on the 9700, DV RX audio, a DV key-down with
+    --remote-tx-dummy (DATA OFF MOD LAN in DV), and FM after switching to the 7851.
 
 ## Next steps (suggested order)
 

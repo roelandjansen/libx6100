@@ -204,6 +204,10 @@ void x6100_remote_tx_gain(x6100_remote_t *r, int percent);
 // The rig's tuner: tune now (TX rigs only; 0 sent, < 0 refused or no tuner)
 int x6100_remote_tune(x6100_remote_t *r);
 
+// The rig has D-STAR (its rig file has a mode named DV; IC-9700, IC-705, IC-905): 1 yes,
+// 0 no, -1 not known yet (the rig file not in); X6100_MODE_DV then works both ways
+int x6100_remote_has_dv(const x6100_remote_t *r);
+
 // The rig has a tuner (its rig file has Tuner/ATU Status); false until the rig file is in
 bool x6100_remote_has_tuner(const x6100_remote_t *r);
 

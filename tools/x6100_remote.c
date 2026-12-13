@@ -227,8 +227,35 @@ static bool mode_from_icom(int num, int data, x6100_mode_t *m)
 		*m = X6100_MODE_NFM;
 		return true;
 	default:
-		return false;	/* RTTY, PSK, DV ...: not on the X6100 UI, left alone */
+		return false;	/* RTTY, PSK, ...: not on the X6100 UI, left alone */
 	}
+}
+
+//
+// D-STAR (2026-12-13): the head's X6100_MODE_DV is the rig file's mode named DV, whose
+// number differs per rig (wfview's own list: IC-9700 12, IC-705 / IC-905 others), so it
+// goes by name both ways
+//
+
+static bool head_mode(const struct radio_mode *rm, x6100_mode_t *m)
+{
+	if (strcmp(rm->name, "DV") == 0) {
+		*m = X6100_MODE_DV;
+		return true;
+	}
+	return mode_from_icom(rm->num, rm->data, m);
+}
+
+static int dv_num(const x6100_remote_t *r)
+{
+	const struct rig_def *def = session_rig_def(r->s);
+
+	if (def == NULL)
+		return -1;
+	for (size_t i = 0; i < def->n_modes; i++)
+		if (strcmp(def->modes[i].name, "DV") == 0)
+			return def->modes[i].num;
+	return -1;
 }
 
 //
@@ -615,11 +642,17 @@ void x6100_remote_apply(x6100_remote_t *r, const x6100_remote_rx_t *rx)
 	}
 
 	if (all || rx->mode != o->mode || rx->filter != o->filter) {
-		int num, data;
+		int num, data, fil = rx->filter + 1;
 
-		mode_to_icom(rx->mode, &num, &data);
+		if (rx->mode == X6100_MODE_DV) {	/* by the rig file's name; one filter, FIL1 */
+			num = dv_num(r);
+			data = 0;
+			fil = 1;
+		} else {
+			mode_to_icom(rx->mode, &num, &data);
+		}
 
-		if (session_set_mode(r->s, 0, num, data, rx->filter + 1) == 0)
+		if (num >= 0 && session_set_mode(r->s, 0, num, data, fil) == 0)
 			r->mode_sent_ms = t;
 
 		// The width of the new filter at once; the old answer not shown meanwhile
@@ -837,7 +870,7 @@ void x6100_remote_poll(x6100_remote_t *r, x6100_remote_status_t *st)
 
 		st->other_valid = o->freq_valid[k];
 		st->other_hz = o->freq_valid[k] ? (uint32_t) o->freq_hz[k] : 0;
-		st->other_mode_valid = o->mode[k].valid && mode_from_icom(o->mode[k].num, o->mode[k].data, &m);
+		st->other_mode_valid = o->mode[k].valid && head_mode(&o->mode[k], &m);
 		st->other_mode = st->other_mode_valid ? m : X6100_MODE_USB;
 	}
 
@@ -943,7 +976,7 @@ void x6100_remote_poll(x6100_remote_t *r, x6100_remote_status_t *st)
 		r->fil_hold_ms = t;
 		session_get_value(r->s, "Filter Width", 0);
 
-		if (r->sent_valid && t - r->mode_sent_ms >= C_ECHO_MS && mode_from_icom(r->rig_mode_num, r->rig_mode_data, &m)
+		if (r->sent_valid && t - r->mode_sent_ms >= C_ECHO_MS && head_mode(&rs.rx[0].mode[0], &m)
 			&& (m != r->sent.mode || r->rig_filter - 1 != r->sent.filter)) {
 			st->mode_changed = true;
 			st->mode = m;
@@ -1205,6 +1238,13 @@ size_t x6100_remote_bands(x6100_remote_t *r, int region, x6100_remote_band_t *ou
 // The rig has a tuner: its rig file has Tuner/ATU Status (2026-11-15: the IC-9700 has
 // none; it was asked every second and the ATU key said RIG TUNER ON all the same)
 //
+
+int x6100_remote_has_dv(const x6100_remote_t *r)
+{
+	if (session_rig_def(r->s) == NULL)
+		return -1;
+	return dv_num(r) >= 0 ? 1 : 0;
+}
 
 bool x6100_remote_has_tuner(const x6100_remote_t *r)
 {

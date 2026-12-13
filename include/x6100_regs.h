@@ -86,6 +86,10 @@ typedef enum
 	X6100_MODE_NFM = 7
 } x6100_mode_t;
 
+// x6100_trx as remote head only (2026-12-13): the remote rig's D-STAR mode. Not a
+// baseband mode: x6100_set_mode() refuses it, the head puts NFM on the baseband instead
+#define X6100_MODE_DV	((x6100_mode_t) 8)
+
 typedef enum
 {
 	X6100_AGC_OFF = 0,
