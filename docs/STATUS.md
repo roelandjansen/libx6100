@@ -1049,7 +1049,8 @@ Built, not yet tried on the radio (2026-10-25 .. 28):
     --remote-tx-dummy.
     Phase 2 (2026-12-13): in DV the rig's last caller in two lines under the split / DUP
     line (PA3XYZ /9700 > CQCQCQ  2m15s ago; R1, locator, distance, bearing, message), green
-    while receiving, --m--s for a caller from before the connect; x6100_remote_status_t
+    while receiving; a caller from before the connect is not shown (NOTHING HEARD YET until
+    one is heard while connected; 2026-12-13, was --m--s); x6100_remote_status_t
     dv_*. Host test: the fakerig caller with its D-PRS position (35 km 154 deg). On the
     radio: the lines in DV, their length on the screen, the age counting.
 
@@ -1064,6 +1065,8 @@ Built, not yet tried on the radio (2026-10-25 .. 28):
     lines fill.
     Radio, 2026-12-13: after build.sh deploy the IC-9700's last caller and message show
     on the head, as in the app.
+    The IC-9700 showed the echo test's PI1UTR /ECHO from before the connect, at --m--s ago:
+    such an old caller is no longer shown, in x6100_trx and the app.
 
 ## Next steps (suggested order)
 

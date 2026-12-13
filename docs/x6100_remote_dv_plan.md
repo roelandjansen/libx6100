@@ -40,7 +40,7 @@ Expected core work: none.
 
 - Under the frequency, where the SPLIT / sub line sits:
   `PA3XYZ /9700 > CQCQCQ  2m15s ago`, R1 and the message below.
-- `--m--s ago` for a caller heard before the connect.
+- A caller heard only before the connect is not shown (2026-12-13; was `--m--s ago`): NOTHING HEARD YET until one is heard while connected.
 - Receiving mark on the S meter; BK, EMR, packet loss when set.
 - Locator, distance and bearing when the caller sends a position.
 

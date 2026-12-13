@@ -2282,8 +2282,8 @@ static void dv_take(const x6100_remote_status_t *s)
 }
 #endif
 
-// The two lines: PA3XYZ /9700 > CQCQCQ  2m15s ago (RX while receiving, --m--s heard
-// before the connect); R1 PI1UTR G  JO22NC 35 km 154 deg  the message
+// The two lines: PA3XYZ /9700 > CQCQCQ  2m15s ago (RX while receiving; a caller
+// heard before the connect is not shown); R1 PI1UTR G  JO22NC 35 km 154 deg  the message
 static void dv_lines(char *l1, size_t n1, char *l2, size_t n2)
 {
 	char age[48];
@@ -2291,8 +2291,6 @@ static void dv_lines(char *l1, size_t n1, char *l2, size_t n2)
 
 	if (g_dv.receiving) {
 		snprintf(age, sizeof(age), "RX%s%s%s", g_dv.bk ? " BK" : "", g_dv.emr ? " EMR" : "", g_dv.loss ? " LOSS" : "");
-	} else if (!g_dv.seen) {
-		snprintf(age, sizeof(age), "--m--s ago");
 	} else {
 		const unsigned s = (unsigned) ((now_ms() - g_dv.from_ms) / 1000u);
 
@@ -11535,8 +11533,9 @@ overlays:
 	// (DV through a repeater has DUP on), green while receiving; each line cut to the
 	// scope's width
 	//
-	if (REMOTE_ON && rx->mode == X6100_MODE_DV && !g_dv.heard) {
-		// Nothing heard since the rig was switched on (it answers FF): said where the
+	if (REMOTE_ON && rx->mode == X6100_MODE_DV && (!g_dv.heard || !g_dv.seen)) {
+		// Nothing heard since the rig was switched on (it answers FF), or only before the
+		// connect (the rig keeps its last caller, its age unknown; 2026-12-13): said where the
 		// caller will show, dim
 		static const char *const none = "DV  NOTHING HEARD YET";	/* capitals: the 5x7 font has few lower case */
 
