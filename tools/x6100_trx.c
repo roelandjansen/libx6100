@@ -2414,6 +2414,11 @@ static int dv_rows(dvrow_t *row, int max)
 					t[k - 1] = '\0';	/* a call: no trailing spaces */
 				if (t[0] == '\0' || dvrow_has(row, n, lists[l].kind, t))
 					continue;
+				// Not the local repeater as a route to itself (2026-12-14, as the app): it is
+				// in R1, every route goes through it
+				if (lists[l].kind == DV_REPEATER && g_dv.tx_valid && strncasecmp(t, g_dv.tx_r1, strlen(t)) == 0
+						&& strspn(g_dv.tx_r1 + strlen(t), " ") == strlen(g_dv.tx_r1 + strlen(t)))
+					continue;
 				row[n].kind = lists[l].kind;
 				snprintf(row[n].target, sizeof(row[n].target), "%s", t);
 				snprintf(row[n].label, sizeof(row[n].label), "%s %s", lists[l].word, t);
