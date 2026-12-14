@@ -218,6 +218,15 @@ int main(int argc, char **argv)
 		fprintf(stderr, "dv: %s /%s > %s  R1 %s  %s %.0f km %03d deg  %s\n", st.dv_call, st.dv_note, st.dv_ur,
 			st.dv_r1, st.dv_locator, st.dv_km, st.dv_bearing, st.dv_msg);
 
+		// The DETAILS (2026-12-14): MY call, TX message, the position as sent, the GPS message
+		CHECK(strcmp(st.dv_my, "PA0FAK") == 0);
+		CHECK(st.dv_tx_msg[0] != '\0');
+		CHECK(st.dv_gps_valid && strcmp(st.dv_gps_call, "PA3XYZ-7") == 0);
+		CHECK(st.dv_gps_lat > 52.0 && st.dv_gps_lat < 52.2 && st.dv_gps_lon > 5.0 && st.dv_gps_lon < 5.2);
+		CHECK(st.dv_gps_msg[0] != '\0');
+		fprintf(stderr, "details: MY %s /%s  TX MSG %s  GPS %s %.4f %.4f  %s\n", st.dv_my, st.dv_my_note,
+			st.dv_tx_msg, st.dv_gps_call, st.dv_gps_lat, st.dv_gps_lon, st.dv_gps_msg);
+
 		// Phase 3: routes from the repeater in R1 (fakerig: PI1FAK B), read back from the rig
 		CHECK(run(r, &rx, 6000, &st, tx_known));
 		CHECK(strcmp(st.dv_tx_r1, "PI1FAK B") == 0);

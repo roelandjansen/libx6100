@@ -1108,6 +1108,13 @@ Built, not yet tried on the radio (2026-10-25 .. 28):
     repeater in R1 as an RPT route (every route goes through it; the app left it out
     already). libx6100_app pin 0cc5b00, as wfba2: one core for the three. wfba2 now hides
     a caller from before the connect too, and has REPLY; the app has Reply in its list.
+82. DV details on the head (2026-12-14, libx6100_app pin 6b5e3c8): the route panel's last
+    row DETAILS... shows in the panel's place what the received lines leave out: HEARD /
+    TO, R1 / R2, the message, the GPS position as sent (core dv_coord, degrees and
+    minutes), distance and bearing, altitude, course and speed when moving, GPS time, the
+    GPS message, MY call and the TX message. MFK push / AM/FM / GEN back to the rows,
+    another key closes, 30 s idle. x6100_remote_status_t dv_my ... dv_gps_msg. The app has
+    the same on a tap of its DV lines. Host test: MY, TX message, position, GPS message.
 
 ## Next steps (suggested order)
 
