@@ -264,9 +264,31 @@ static void dv_status(const struct radio_state *rs, x6100_remote_status_t *st)
 	const int s = rs->dv.rx_status.valid ? rs->dv.rx_status.value : 0;
 	size_t n;
 
+	// Ours, caller or not (the DETAILS of the route panel, 2026-12-14)
+	if (rs->dv.my_valid) {
+		dv_trim(st->dv_my, sizeof(st->dv_my), rs->dv.my);
+		dv_trim(st->dv_my_note, sizeof(st->dv_my_note), rs->dv.my_note);
+	}
+	if (rs->dv.msg_valid)
+		dv_trim(st->dv_tx_msg, sizeof(st->dv_tx_msg), rs->dv.msg);
+	if (rs->dv.gps_msg_valid && rs->dv.gps_msg[0] != '\0')
+		snprintf(st->dv_gps_msg, sizeof(st->dv_gps_msg), "%s: %s", rs->dv.gps_msg_call, rs->dv.gps_msg);
+
 	st->dv_heard = rs->dv.rx_valid && rs->dv.rx_seq != 0;
 	if (!st->dv_heard)
 		return;
+	dv_trim(st->dv_rx_r2, sizeof(st->dv_rx_r2), rs->dv.rx_r2);
+	if (rs->dv.gps_valid) {	/* the position as sent, for the details */
+		st->dv_gps_valid = true;
+		snprintf(st->dv_gps_call, sizeof(st->dv_gps_call), "%s", rs->dv.gps_call);
+		st->dv_gps_lat = rs->dv.gps_lat;
+		st->dv_gps_lon = rs->dv.gps_lon;
+		st->dv_gps_alt_valid = rs->dv.gps_alt_valid;
+		st->dv_gps_alt_m = rs->dv.gps_alt_m;
+		st->dv_gps_course = rs->dv.gps_course;
+		st->dv_gps_speed_tenths = rs->dv.gps_speed_tenths;
+		snprintf(st->dv_gps_time, sizeof(st->dv_gps_time), "%s", rs->dv.gps_time);
+	}
 	st->dv_receiving = (s & (RADIO_DV_RX_VOICE | RADIO_DV_RX_SIGNAL)) != 0;
 	st->dv_bk = (s & RADIO_DV_RX_BK) != 0;
 	st->dv_emr = (s & RADIO_DV_RX_EMR) != 0;

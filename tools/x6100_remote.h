@@ -167,6 +167,26 @@ typedef struct
 	double rig_vd;
 	bool rig_id_valid;
 	double rig_id;
+
+	//
+	// D-STAR details (2026-12-14, the route panel's DETAILS): MY call and note, the TX
+	// message, the caller's GPS position as sent (not only the locator), the GPS message
+	// (any station's); "" / false when not there
+	//
+	char dv_my[9];
+	char dv_my_note[5];
+	char dv_tx_msg[21];
+	char dv_rx_r2[9];
+	bool dv_gps_valid;
+	char dv_gps_call[10];
+	double dv_gps_lat;
+	double dv_gps_lon;
+	bool dv_gps_alt_valid;
+	double dv_gps_alt_m;
+	int dv_gps_course;		/* degrees, -1 none */
+	int dv_gps_speed_tenths;	/* 0.1 km/h, -1 none */
+	char dv_gps_time[20];
+	char dv_gps_msg[56];		/* "PA3XYZ-7: message" (call 9, ": ", message 43) */
 } x6100_remote_status_t;
 
 typedef struct x6100_remote x6100_remote_t;

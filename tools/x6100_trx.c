@@ -489,6 +489,7 @@ typedef struct
 	int dvspin_kind;	/* DV_LINK, DV_REPEATER or DV_CALL */
 	int dvspin_pos;		/* the character being set, 0-7 (7: the module for LINK / RPT) */
 	char dvspin_buf[9];	/* 8 characters, space padded */
+	bool dvinfo;		/* the panel's DETAILS view (2026-12-14) */
 
 	//
 	// Meter shown on the dial during TX (F4): 0 Po, 1 SWR, 2 ALC
@@ -2288,10 +2289,12 @@ static struct
 
 enum { DVB_CONF, DVB_LEARNED, DVB_N };
 static struct dv_book g_dvbook[DVB_N];
+static x6100_remote_status_t g_dvst;	/* the last remote status: the DETAILS view (2026-12-14) */
 
 // From the remote status, every pass
 static void dv_take(const x6100_remote_status_t *s)
 {
+	g_dvst = *s;	/* the DETAILS view reads it */
 	// What the rig transmits with, when it changes: into the learned book (its own DR
 	// screen, a route from here, wfba2 or the app: the repeater, reflector, call)
 	if (s->dv_tx_valid && (!g_dv.tx_valid || strcmp(s->dv_tx_ur, g_dv.tx_ur) != 0
@@ -2361,7 +2364,7 @@ static void dv_lines(char *l1, size_t n1, char *l2, size_t n2)
 // and calls of the book (the conf's first, then the learned ones, each once)
 //
 
-#define DVROW_MAX	(6 + DVB_N * DV_LISTS * DV_BOOK_N + 3)	/* + NEW LINK / RPT / CALL (phase 4) */
+#define DVROW_MAX	(6 + DVB_N * DV_LISTS * DV_BOOK_N + 4)	/* + NEW LINK / RPT / CALL (phase 4), DETAILS */
 
 typedef struct
 {
@@ -2369,6 +2372,7 @@ typedef struct
 	char target[DV_FIELD + 1];	/* the call, "PI1ALK B", "REF030 C"; "" none */
 	char label[32];
 	bool spin;			/* NEW LINK / RPT / CALL: the character editor (phase 4) */
+	bool info;			/* DETAILS: the caller's and our D-STAR details (2026-12-14) */
 } dvrow_t;
 
 static bool dvrow_has(const dvrow_t *row, int n, int kind, const char *target)
@@ -2440,6 +2444,14 @@ static int dv_rows(dvrow_t *row, int max)
 			n++;
 		}
 	}
+	// The details: the caller's GPS, message, and what we transmit with (2026-12-14)
+	if (n < max) {
+		memset(&row[n], 0, sizeof(row[n]));
+		row[n].kind = DV_NONE;
+		row[n].info = true;
+		snprintf(row[n].label, sizeof(row[n].label), "DETAILS...");
+		n++;
+	}
 	for (int i = 0; i < n; i++)
 		upcase(row[i].label);
 	return n;
@@ -2459,7 +2471,7 @@ static int dv_row_in_use(const dvrow_t *row, int n)
 	// The kind, and the target where it has one (a call is in one row only: the rows hold
 	// no kind and target twice, the reply row first)
 	for (int i = 0; i < n; i++)
-		if (!row[i].spin && row[i].kind == (int) kind
+		if (!row[i].spin && !row[i].info && row[i].kind == (int) kind
 				&& (row[i].target[0] == '\0' || strcasecmp(row[i].target, target) == 0))
 			return i;
 	return -1;
@@ -2558,6 +2570,10 @@ static void dv_row_set(rx_t *rx)
 
 	if (g_remote == NULL || rx->dvedit_par < 0 || rx->dvedit_par >= n)
 		return;
+	if (row[rx->dvedit_par].info) {	/* DETAILS: the view in the panel's place */
+		rx->dvinfo = true;
+		return;
+	}
 	if (row[rx->dvedit_par].spin) {
 		dv_spin_start(rx, row[rx->dvedit_par].kind);
 		return;
@@ -5521,7 +5537,12 @@ static bool on_key(rx_t *rx, int key)
 	if (rx->dvedit) {
 		rx->dvedit_since = now_ms();
 
-		if (rx->dvspin) {
+		if (rx->dvinfo) {	/* DETAILS: MFK push, AM/FM or GEN back to the rows, another key closes all */
+			rx->dvinfo = false;
+			if (key == X6100_KEY_MFK_PUSH || key == X6100_KEY_AMFM || key == X6100_KEY_GEN)
+				return true;
+			rx->dvedit = false;
+		} else if (rx->dvspin) {
 			if (key == X6100_KEY_MFK_PUSH) {
 				rx->dvspin_pos = (rx->dvspin_pos + 1) % DV_FIELD;
 				return true;
@@ -5533,7 +5554,7 @@ static bool on_key(rx_t *rx, int key)
 		} else {
 			if (key == X6100_KEY_MFK_PUSH) {
 				dv_row_set(rx);
-				if (!rx->dvspin)
+				if (!rx->dvspin && !rx->dvinfo)	/* NEW or DETAILS: the panel stays */
 					rx->dvedit = false;
 				return true;
 			}
@@ -6092,7 +6113,7 @@ static bool on_long_key(rx_t *rx, int key)
 		// DV on a remote rig with D-STAR: the route panel (2026-12-13), on the route the rig
 		// has; held again it closes
 		if (rx->dvedit) {
-			rx->dvedit = rx->dvspin = false;
+			rx->dvedit = rx->dvspin = rx->dvinfo = false;
 			return true;
 		}
 		if (rx->mode == X6100_MODE_DV && rig_dv() == 1) {
@@ -6276,6 +6297,12 @@ static bool on_knob(rx_t *rx, input_t in, int value)
 		return true;
 	case IN_MFK:
 #ifdef X6100_REMOTE
+		// DETAILS shown: the MFK turns nothing (the rows stay where they were)
+		if (rx->dvedit && rx->dvinfo) {
+			rx->dvedit_since = now_ms();
+			return true;
+		}
+
 		// DV character editor (phase 4): MFK turns the character in place
 		if (rx->dvedit && rx->dvspin) {
 			dv_spin_turn(rx, value * X6100_DIR_MFK > 0 ? 1 : -1);
@@ -9649,10 +9676,87 @@ static void draw_dv_spin(x6100_lcd_t *lcd, const rx_t *rx)
 	}
 }
 
+// DETAILS (2026-12-14): what the received lines leave out, in the panel's place. The caller
+// with UR / R1 / R2 and its message, its GPS position as sent (degrees and minutes, core
+// dv_coord), altitude, course and speed when moving, GPS time; the GPS message; MY call and
+// the TX message. Lines cut to the panel's width
+static void draw_dv_info(x6100_lcd_t *lcd)
+{
+	const x6100_remote_status_t *s = &g_dvst;
+	const int px = LBL_W + 8, py = SPEC_Y + 14, pw = 560, room = pw - 28;
+	const uint32_t dim = 0x8A82A0, white = 0xF0F0F0;
+	char lines[10][96];
+	uint32_t col[10];
+	int n = 0;
+
+	if (s->dv_heard && s->dv_seen) {
+		snprintf(lines[n], sizeof(lines[0]), "HEARD %.8s%s%.4s  TO %.8s", s->dv_call, s->dv_note[0] != '\0' ? " /" : "",
+			s->dv_note, s->dv_ur);
+		col[n++] = white;
+		snprintf(lines[n], sizeof(lines[0]), "R1 %.8s  R2 %.8s", s->dv_r1, s->dv_rx_r2);
+		col[n++] = dim;
+		if (s->dv_msg[0] != '\0') {
+			snprintf(lines[n], sizeof(lines[0]), "MSG %.20s", s->dv_msg);
+			col[n++] = white;
+		}
+		if (s->dv_gps_valid) {
+			char lat[24], lon[24], more[64] = "";
+			int k = 0;
+
+			dv_coord(s->dv_gps_lat, true, lat, sizeof(lat));
+			dv_coord(s->dv_gps_lon, false, lon, sizeof(lon));
+			snprintf(lines[n], sizeof(lines[0]), "GPS %.9s  %s %s", s->dv_gps_call, lat, lon);
+			col[n++] = white;
+			if (s->dv_dist_valid)
+				k += snprintf(more + k, sizeof(more) - (size_t) k, "%.1f KM %03d DEG  ", s->dv_km, s->dv_bearing);
+			if (s->dv_gps_alt_valid && k >= 0 && (size_t) k < sizeof(more))
+				k += snprintf(more + k, sizeof(more) - (size_t) k, "%.0f M  ", s->dv_gps_alt_m);
+			if (s->dv_gps_course >= 0 && s->dv_gps_speed_tenths > 0 && k >= 0 && (size_t) k < sizeof(more))
+				snprintf(more + k, sizeof(more) - (size_t) k, "%03d DEG %d.%d KM/H", s->dv_gps_course,
+					s->dv_gps_speed_tenths / 10, s->dv_gps_speed_tenths % 10);
+			snprintf(lines[n], sizeof(lines[0]), "%.6s %s", s->dv_locator, more);
+			col[n++] = dim;
+			if (s->dv_gps_time[0] != '\0') {
+				snprintf(lines[n], sizeof(lines[0]), "GPS TIME %.19s Z", s->dv_gps_time);
+				col[n++] = dim;
+			}
+		}
+	} else {
+		snprintf(lines[n], sizeof(lines[0]), "NOTHING HEARD SINCE THE CONNECT");
+		col[n++] = dim;
+	}
+	if (s->dv_gps_msg[0] != '\0') {
+		snprintf(lines[n], sizeof(lines[0]), "GPS MSG %.55s", s->dv_gps_msg);
+		col[n++] = dim;
+	}
+	if (s->dv_my[0] != '\0') {
+		snprintf(lines[n], sizeof(lines[0]), "MY %.8s%s%.4s", s->dv_my, s->dv_my_note[0] != '\0' ? " /" : "", s->dv_my_note);
+		col[n++] = white;
+	}
+	if (s->dv_tx_msg[0] != '\0') {
+		snprintf(lines[n], sizeof(lines[0]), "TX MSG %.20s", s->dv_tx_msg);
+		col[n++] = dim;
+	}
+
+	gen_frame(lcd, px, py, pw, 30 + n * 17 + 6, "DV DETAILS", "PUSH OR AM/FM: BACK");
+	for (int i = 0; i < n; i++) {
+		size_t k = strlen(lines[i]);
+
+		upcase(lines[i]);
+		while (k > 0 && x6100_lcd_text_width(lines[i], 2) > room)
+			lines[i][--k] = '\0';
+		x6100_lcd_text(lcd, px + 14, py + 30 + i * 17, 2, lines[i], col[i]);
+	}
+}
+
 static void draw_dv_panel(x6100_lcd_t *lcd, const rx_t *rx)
 {
 	if (rx->dvspin) {	/* NEW LINK / RPT / CALL: the character editor in its place (phase 4) */
 		draw_dv_spin(lcd, rx);
+		return;
+	}
+	if (rx->dvinfo) {	/* DETAILS (2026-12-14) */
+		draw_dv_info(lcd);
 		return;
 	}
 
@@ -16451,8 +16555,8 @@ int main(int argc, char **argv)
 		}
 
 		// DV route panel after 10 s, or at once when DV ends (another mode, rig or LOCAL)
-		if (rx.dvedit && (t - rx.dvedit_since >= (rx.dvspin ? 30000u : 10000u) || rx.mode != X6100_MODE_DV || rig_dv() != 1)) {
-			rx.dvedit = rx.dvspin = false;	/* typing: 30 s (phase 4) */
+		if (rx.dvedit && (t - rx.dvedit_since >= (rx.dvspin || rx.dvinfo ? 30000u : 10000u) || rx.mode != X6100_MODE_DV || rig_dv() != 1)) {
+			rx.dvedit = rx.dvspin = rx.dvinfo = false;	/* typing or reading: 30 s */
 			dirty = true;
 		}
 
