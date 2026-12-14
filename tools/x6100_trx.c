@@ -92,6 +92,7 @@
 
 #ifdef X6100_REMOTE
 #include "x6100_remote.h"
+#include "core/dv.h"		/* D-STAR routes and the book (libx6100_app), the remote head only */
 #endif
 
 #ifndef X6100_REV
@@ -481,6 +482,9 @@ typedef struct
 	bool rigedit;		/* GEN held RIG_PRESS_MS: RIG panel (LOCAL or a remote rig) */
 	int rigedit_par;	/* selected line: 0 LOCAL, then the rigs of remote.conf, then CMDLINE */
 	uint64_t rigedit_since;
+	bool dvedit;		/* DV route panel (AM/FM held in DV, remote head; 2026-12-13) */
+	int dvedit_par;		/* selected row */
+	uint64_t dvedit_since;
 
 	//
 	// Meter shown on the dial during TX (F4): 0 Po, 1 SWR, 2 ALC
@@ -2259,12 +2263,38 @@ static struct
 	double km;
 	int brg;
 	uint64_t from_ms;
+
+	// To transmit with (phase 3): UR / R1 / R2 as the rig holds them, 8 characters padded
+	bool tx_valid;
+	char tx_ur[9];
+	char tx_r1[9];
+	char tx_r2[9];
 } g_dv;
 
 #ifdef X6100_REMOTE
+//
+// The D-STAR book (phase 3): [0] the conf's dvref / dvrpt / dvcall (fixed), [1] learned
+// from what the rig transmits with, kept in the state file; both offered in the route
+// panel, the conf's first
+//
+
+enum { DVB_CONF, DVB_LEARNED, DVB_N };
+static struct dv_book g_dvbook[DVB_N];
+
 // From the remote status, every pass
 static void dv_take(const x6100_remote_status_t *s)
 {
+	// What the rig transmits with, when it changes: into the learned book (its own DR
+	// screen, a route from here, wfba2 or the app: the repeater, reflector, call)
+	if (s->dv_tx_valid && (!g_dv.tx_valid || strcmp(s->dv_tx_ur, g_dv.tx_ur) != 0
+			|| strcmp(s->dv_tx_r1, g_dv.tx_r1) != 0 || strcmp(s->dv_tx_r2, g_dv.tx_r2) != 0)) {
+		g_dv.tx_valid = true;
+		snprintf(g_dv.tx_ur, sizeof(g_dv.tx_ur), "%s", s->dv_tx_ur);
+		snprintf(g_dv.tx_r1, sizeof(g_dv.tx_r1), "%s", s->dv_tx_r1);
+		snprintf(g_dv.tx_r2, sizeof(g_dv.tx_r2), "%s", s->dv_tx_r2);
+		dv_book_learn(&g_dvbook[DVB_LEARNED], g_dv.tx_ur, g_dv.tx_r1, g_dv.tx_r2);
+	}
+
 	if (s->dv_heard && (s->dv_seq != g_dv.seq || s->dv_receiving))
 		g_dv.from_ms = now_ms();
 	if (s->dv_heard && (s->dv_seq != g_dv.seq || strcmp(s->dv_call, g_dv.call) != 0))	/* a new caller: the log too */
@@ -2315,6 +2345,186 @@ static void dv_lines(char *l1, size_t n1, char *l2, size_t n2)
 	if (g_dv.msg[0] != '\0' && k >= 0 && (size_t) k < n2)
 		snprintf(l2 + k, n2 - (size_t) k, "  %s", g_dv.msg);
 }
+
+#ifdef X6100_REMOTE
+//
+// D-STAR route panel (2026-12-13, phase 3; AM/FM held in DV): the rows, in order: reply to
+// the last caller, Local CQ, Gateway CQ, Echo, Info, Unlink, then the reflectors, repeaters
+// and calls of the book (the conf's first, then the learned ones, each once)
+//
+
+#define DVROW_MAX	(6 + DVB_N * DV_LISTS * DV_BOOK_N)
+
+typedef struct
+{
+	int kind;			/* enum dv_route */
+	char target[DV_FIELD + 1];	/* the call, "PI1ALK B", "REF030 C"; "" none */
+	char label[32];
+} dvrow_t;
+
+static bool dvrow_has(const dvrow_t *row, int n, int kind, const char *target)
+{
+	for (int i = 0; i < n; i++)
+		if (row[i].kind == kind && strcmp(row[i].target, target) == 0)
+			return true;
+	return false;
+}
+
+static int dv_rows(dvrow_t *row, int max)
+{
+	static const int fixed[] = { DV_LOCAL, DV_GATEWAY, DV_ECHO, DV_INFO, DV_UNLINK };
+	static const struct { int list; int kind; const char *word; } lists[] = {
+		{ DV_LIST_REF, DV_LINK, "LINK" }, { DV_LIST_RPT, DV_REPEATER, "RPT" }, { DV_LIST_CALL, DV_CALL, "CALL" },
+	};
+	int n = 0;
+
+	if (g_dv.heard && g_dv.call[0] != '\0' && n < max) {
+		row[n].kind = DV_CALL;
+		snprintf(row[n].target, sizeof(row[n].target), "%s", g_dv.call);
+		snprintf(row[n].label, sizeof(row[n].label), "REPLY %s", g_dv.call);
+		n++;
+	}
+	for (size_t i = 0; i < sizeof(fixed) / sizeof(fixed[0]) && n < max; i++) {
+		row[n].kind = fixed[i];
+		row[n].target[0] = '\0';
+		snprintf(row[n].label, sizeof(row[n].label), "%s", dv_route_name((enum dv_route) fixed[i]));
+		n++;
+	}
+	for (size_t l = 0; l < sizeof(lists) / sizeof(lists[0]); l++) {
+		for (int b = 0; b < DVB_N; b++) {
+			const struct dv_book *bk = &g_dvbook[b];
+
+			for (int e = 0; e < bk->n[lists[l].list] && n < max; e++) {
+				char t[DV_FIELD + 1];
+				size_t k;
+
+				snprintf(t, sizeof(t), "%s", bk->e[lists[l].list][e]);
+				for (k = strlen(t); k > 0 && t[k - 1] == ' '; k--)
+					t[k - 1] = '\0';	/* a call: no trailing spaces */
+				if (t[0] == '\0' || dvrow_has(row, n, lists[l].kind, t))
+					continue;
+				row[n].kind = lists[l].kind;
+				snprintf(row[n].target, sizeof(row[n].target), "%s", t);
+				snprintf(row[n].label, sizeof(row[n].label), "%s %s", lists[l].word, t);
+				n++;
+			}
+		}
+	}
+	for (int i = 0; i < n; i++)
+		upcase(row[i].label);
+	return n;
+}
+
+// The row of the route the rig has now, -1 none (as dv_route_of reads its UR / R2)
+static int dv_row_in_use(const dvrow_t *row, int n)
+{
+	char target[DV_FIELD + 1] = "";
+	enum dv_route kind;
+
+	if (!g_dv.tx_valid)
+		return -1;
+	kind = dv_route_of(g_dv.tx_ur, g_dv.tx_r2, target);
+	for (size_t k = strlen(target); k > 0 && target[k - 1] == ' '; k--)
+		target[k - 1] = '\0';
+	// The kind, and the target where it has one (a call is in one row only: the rows hold
+	// no kind and target twice, the reply row first)
+	for (int i = 0; i < n; i++)
+		if (row[i].kind == (int) kind && (row[i].target[0] == '\0' || strcasecmp(row[i].target, target) == 0))
+			return i;
+	return -1;
+}
+
+// Set the selected row's route on the rig; a toast says what happened
+static void dv_row_set(const rx_t *rx)
+{
+	dvrow_t row[DVROW_MAX];
+	const int n = dv_rows(row, DVROW_MAX);
+	char msg[sizeof(g_toast)];	/* the toast holds 39 characters */
+	int rc;
+
+	if (g_remote == NULL || rx->dvedit_par < 0 || rx->dvedit_par >= n)
+		return;
+	rc = x6100_remote_dv_route(g_remote, row[rx->dvedit_par].kind,
+		row[rx->dvedit_par].target[0] != '\0' ? row[rx->dvedit_par].target : NULL);
+	if (rc == 0)
+		snprintf(msg, sizeof(msg), "%s", row[rx->dvedit_par].label);
+	else
+		snprintf(msg, sizeof(msg), "%s", rc == -1 ? "NO REPEATER IN R1" : "ROUTE NOT SENT");
+	fprintf(stderr, "\ndv route: %s%s\n", row[rx->dvedit_par].label, rc == 0 ? "" : rc == -1 ? ": no repeater in R1"
+		: ": not sent");
+	toast(msg);
+}
+
+//
+// The book's entries in the conf and the state file: one word each, the module joined
+// on ("REF030C", "PI1ALKB"; the file's words are split at spaces), calls as they are.
+// In the book "REF030 C" / "PI1ALK B" as the rig's fields
+//
+
+static void dv_entry_in(int list, const char *word, char out[DV_FIELD + 1])
+{
+	const size_t n = strlen(word);
+
+	if (list == DV_LIST_CALL || n < 2 || strchr(word, ' ') != NULL) {
+		dv_field(out, word);
+		return;
+	}
+	snprintf(out, DV_FIELD + 1, "%-7.*s%c", (int) (n - 1 < 7 ? n - 1 : 7), word, toupper((unsigned char) word[n - 1]));
+	upcase(out);
+}
+
+static void dv_entry_out(const char *entry, char *out, size_t size)
+{
+	size_t o = 0;
+
+	for (const char *c = entry; *c != '\0' && o + 1 < size; c++)
+		if (*c != ' ')
+			out[o++] = *c;
+	out[o] = '\0';
+}
+
+// dvref / dvrpt / dvcall <word>[,<word>...]: the conf's list (read from CONF_PATH), else
+// the learned one (the state file, the console)
+static void dv_list_set(int list, const char *words)
+{
+	struct dv_book *bk = &g_dvbook[g_conf_reading ? DVB_CONF : DVB_LEARNED];
+	char buf[256];
+	char *w[DV_BOOK_N];
+	int n = 0;
+
+	snprintf(buf, sizeof(buf), "%s", words != NULL ? words : "");
+	for (char *t = strtok(buf, ","); t != NULL && n < DV_BOOK_N; t = strtok(NULL, ","))
+		w[n++] = t;
+	bk->n[list] = 0;
+	for (int i = n - 1; i >= 0; i--) {	/* dv_book_add puts in front: the first word last */
+		char e[DV_FIELD + 1];
+
+		dv_entry_in(list, w[i], e);
+		dv_book_add(bk, list, e);
+	}
+}
+
+// The learned book into the state file
+static void dv_book_write(FILE *fp)
+{
+	static const char *const words[DV_LISTS] = { [DV_LIST_RPT] = "dvrpt", [DV_LIST_REF] = "dvref",
+		[DV_LIST_CALL] = "dvcall" };
+	const struct dv_book *bk = &g_dvbook[DVB_LEARNED];
+
+	for (int l = 0; l < DV_LISTS; l++) {
+		if (bk->n[l] == 0)
+			continue;
+		fprintf(fp, "%s ", words[l]);
+		for (int e = 0; e < bk->n[l]; e++) {
+			char w[DV_FIELD + 1];
+
+			dv_entry_out(bk->e[l][e], w, sizeof(w));
+			fprintf(fp, "%s%s", e > 0 ? "," : "", w);
+		}
+		fprintf(fp, "\n");
+	}
+}
+#endif
 
 //
 // Repeater duplex: TX = RX - / + the shift. AUTO (the default) gives -100 kHz in
@@ -5185,6 +5395,25 @@ static bool on_key(rx_t *rx, int key)
 
 #ifdef X6100_REMOTE
 	//
+	// DV route panel open (2026-12-13): MFK push sets the route chosen and closes it; AM/FM
+	// or GEN closes it; any other key closes it and does its normal job
+	//
+	if (rx->dvedit) {
+		rx->dvedit_since = now_ms();
+
+		if (key == X6100_KEY_MFK_PUSH) {
+			dv_row_set(rx);
+			rx->dvedit = false;
+			return true;
+		}
+
+		rx->dvedit = false;
+
+		if (key == X6100_KEY_AMFM || key == X6100_KEY_GEN)
+			return true;
+	}
+
+	//
 	// RIG panel open: MFK push switches to the line chosen (done in the loop; the panel
 	// stays open and shows the link); GEN closes it, any other key closes it and does
 	// its normal job
@@ -5716,6 +5945,25 @@ static bool on_long_key(rx_t *rx, int key)
 	case X6100_KEY_FST:
 		rx->step = rx->step == 1 ? 10 : 1;
 		return true;
+#ifdef X6100_REMOTE
+	case X6100_KEY_AMFM:
+		// DV on a remote rig with D-STAR: the route panel (2026-12-13), on the route the rig
+		// has; held again it closes
+		if (rx->dvedit) {
+			rx->dvedit = false;
+			return true;
+		}
+		if (rx->mode == X6100_MODE_DV && rig_dv() == 1) {
+			dvrow_t row[DVROW_MAX];
+			const int n = dv_rows(row, DVROW_MAX), u = dv_row_in_use(row, n);
+
+			rx->dvedit = true;
+			rx->dvedit_par = u >= 0 ? u : 0;
+			rx->dvedit_since = now_ms();
+			return true;
+		}
+		return false;
+#endif
 	default:
 		return false;
 	}
@@ -5886,6 +6134,17 @@ static bool on_knob(rx_t *rx, input_t in, int value)
 		return true;
 	case IN_MFK:
 #ifdef X6100_REMOTE
+		// DV route panel: MFK chooses the row (round)
+		if (rx->dvedit) {
+			dvrow_t row[DVROW_MAX];
+			const int n = dv_rows(row, DVROW_MAX);
+
+			if (n > 0)
+				rx->dvedit_par = (rx->dvedit_par + (value * X6100_DIR_MFK > 0 ? 1 : -1) + n) % n;
+			rx->dvedit_since = now_ms();
+			return true;
+		}
+
 		// RIG panel: MFK chooses the line (round)
 		if (rx->rigedit) {
 			const int n = rig_lines();
@@ -9195,6 +9454,50 @@ static void draw_rig_panel(x6100_lcd_t *lcd, const rx_t *rx)
 		x6100_lcd_text(lcd, px + pw - 12 - x6100_lcd_text_width(pos, 1), py + 11, 1, pos, violet);
 	}
 }
+
+//
+// DV route panel (AM/FM held in DV, 2026-12-13): six rows around the selected one, the
+// route the rig has marked IN USE; the title shows the repeater in R1, every route is
+// made from it
+//
+
+static void draw_dv_panel(x6100_lcd_t *lcd, const rx_t *rx)
+{
+	dvrow_t row[DVROW_MAX];
+	const int n = dv_rows(row, DVROW_MAX), u = dv_row_in_use(row, n);
+	const int vis = n < 6 ? n : 6, top = clampi(rx->dvedit_par - 2, 0, n - vis);
+	const int px = LBL_W + 8, py = SPEC_Y + 14, pw = 560, ph = 30 + (vis > 0 ? vis : 1) * 21;
+	const uint32_t sel = 0x2E2348, dim = 0x8A82A0, white = 0xF0F0F0, violet = 0xB080FF, green = 0x3CC83C,
+		amber = 0xFFB020;
+	char r1[DV_FIELD + 1], title[32];
+
+	snprintf(r1, sizeof(r1), "%s", g_dv.tx_valid ? g_dv.tx_r1 : "");
+	for (size_t k = strlen(r1); k > 0 && r1[k - 1] == ' '; k--)
+		r1[k - 1] = '\0';
+	snprintf(title, sizeof(title), "DV ROUTE  R1 %s", r1[0] != '\0' ? r1 : "-");
+	upcase(title);
+	gen_frame(lcd, px, py, pw, ph, title, "MFK: CHOOSE  PUSH: SET  AM/FM: CLOSE");
+
+	for (int i = top; i < top + vis; i++) {
+		const int y = py + 30 + (i - top) * 21;
+
+		if (i == rx->dvedit_par)
+			x6100_lcd_fill(lcd, px + 6, y - 3, pw - 12, 19, sel);
+		x6100_lcd_text(lcd, px + 14, y, 2, row[i].label, i == rx->dvedit_par ? white : dim);
+		if (i == u)
+			x6100_lcd_text(lcd, px + pw - 12 - x6100_lcd_text_width("IN USE", 2), y, 2, "IN USE", green);
+	}
+
+	if (r1[0] == '\0')
+		x6100_lcd_text(lcd, px + pw - 12 - x6100_lcd_text_width("NO REPEATER IN R1", 1), py + 11, 1,
+			"NO REPEATER IN R1", amber);
+	else {
+		char pos[24];
+
+		snprintf(pos, sizeof(pos), "%d/%d", rx->dvedit_par + 1, n);
+		x6100_lcd_text(lcd, px + pw - 12 - x6100_lcd_text_width(pos, 1), py + 11, 1, pos, violet);
+	}
+}
 #endif
 
 //
@@ -10697,7 +11000,7 @@ static void shot_take(const x6100_lcd_t *lcd)
 static bool panel_open(const rx_t *rx)
 {
 	return rx->fedit || rx->dedit || rx->tedit || rx->eedit || rx->medit || rx->kedit || rx->xedit || rx->sedit
-		|| rx->msedit || rx->apedit || rx->gedit || rx->ginfo || rx->redit || rx->rigedit;
+		|| rx->msedit || rx->apedit || rx->gedit || rx->ginfo || rx->redit || rx->rigedit || rx->dvedit;
 }
 
 //
@@ -11781,6 +12084,8 @@ overlays:
 #ifdef X6100_REMOTE
 	if (rx->rigedit)
 		draw_rig_panel(lcd, rx);
+	if (rx->dvedit)
+		draw_dv_panel(lcd, rx);
 #endif
 
 	if (!portrait && (rx->tuning || (rx->tune_done && now_ms() - rx->tune_done < TUNE_SHOW_MS)))	/* portrait: TUNE in the bar */
@@ -12965,6 +13270,19 @@ static bool console_line(rx_t *rx, char *line)
 			continue;
 		}
 
+#ifdef X6100_REMOTE
+		// dvref / dvrpt / dvcall <word>[,<word>...] (2026-12-13): the D-STAR book, the
+		// module joined on ("REF030C", "PI1ALKB"); in the conf your own, in the state file
+		// the learned ones
+		if (strcasecmp(t, "dvref") == 0 || strcasecmp(t, "dvrpt") == 0 || strcasecmp(t, "dvcall") == 0) {
+			const int list = strcasecmp(t, "dvref") == 0 ? DV_LIST_REF : strcasecmp(t, "dvrpt") == 0 ? DV_LIST_RPT
+				: DV_LIST_CALL;
+
+			dv_list_set(list, strtok(NULL, " \t\r\n"));
+			continue;
+		}
+#endif
+
 		// mem <n> <Hz> <mode> fil<n> [tx <Hz> <mode>] [name <text>]: memory channel
 		// (memories.conf; typed in the console it is saved at once)
 		if (strcasecmp(t, "mem") == 0) {
@@ -13592,6 +13910,10 @@ static void state_write(const rx_t *rx)
 				fprintf(fp, "fixedge %d %d %u %u\n", r + 1, e + 1, (unsigned) g_edge[r][e].lo, (unsigned) g_edge[r][e].hi);
 		}
 	}
+
+#ifdef X6100_REMOTE
+	dv_book_write(fp);	/* the D-STAR repeaters, reflectors and calls learned (dvrpt / dvref / dvcall) */
+#endif
 
 	// fsync before the rename: also written after a tune, while the power may still go
 	bool ok = fflush(fp) == 0 && fsync(fileno(fp)) == 0;
@@ -15887,6 +16209,12 @@ int main(int argc, char **argv)
 		if ((rx.gedit && t - rx.gedit_since >= 10000) || (rx.ginfo && t - rx.ginfo_since >= 30000)
 			|| (rx.rigedit && t - rx.rigedit_since >= 30000)) {
 			rx.gedit = rx.ginfo = rx.rigedit = false;
+			dirty = true;
+		}
+
+		// DV route panel after 10 s, or at once when DV ends (another mode, rig or LOCAL)
+		if (rx.dvedit && (t - rx.dvedit_since >= 10000 || rx.mode != X6100_MODE_DV || rig_dv() != 1)) {
+			rx.dvedit = false;
 			dirty = true;
 		}
 

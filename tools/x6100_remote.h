@@ -149,6 +149,15 @@ typedef struct
 	bool dv_dist_valid;
 	double dv_km;
 	int dv_bearing;
+
+	//
+	// D-STAR to transmit with (2026-12-13, phase 3): UR / R1 / R2 as the rig holds them,
+	// 8 characters space padded as the rig sends them (core/dv.h takes them so)
+	//
+	bool dv_tx_valid;
+	char dv_tx_ur[9];
+	char dv_tx_r1[9];
+	char dv_tx_r2[9];
 } x6100_remote_status_t;
 
 typedef struct x6100_remote x6100_remote_t;
@@ -227,6 +236,12 @@ void x6100_remote_tx_gain(x6100_remote_t *r, int percent);
 
 // Every CI-V frame to and from the rig in hex on stderr (console civtrace; 2026-12-13)
 void x6100_remote_trace(x6100_remote_t *r, bool on);
+
+// D-STAR route (2026-12-13, phase 3): kind as core/dv.h enum dv_route (DV_LOCAL, DV_GATEWAY,
+// DV_CALL, DV_REPEATER, DV_LINK, DV_UNLINK, DV_INFO, DV_ECHO), target the call, repeater
+// "PI1ALK B" or reflector "REF030 C" (NULL for the others), from the repeater the rig has
+// in R1. 0 sent; -1 no repeater in R1 or the target does not fit; else the session's error
+int x6100_remote_dv_route(x6100_remote_t *r, int kind, const char *target);
 
 // The rig's tuner: tune now (TX rigs only; 0 sent, < 0 refused or no tuner)
 int x6100_remote_tune(x6100_remote_t *r);

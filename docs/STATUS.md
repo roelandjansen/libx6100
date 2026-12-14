@@ -1074,6 +1074,16 @@ Built, not yet tried on the radio (2026-10-25 .. 28):
     such an old caller is no longer shown, in x6100_trx and the app.
     Radio, 2026-12-13: NOTHING HEARD YET after the connect; the echo test then shows the
     caller green while receiving, the message, and the age counting after.
+77. D-STAR route panel on the remote head, phase 3 (2026-12-13): AM/FM held in DV. Rows:
+    REPLY <last caller>, LOCAL CQ, GATEWAY CQ, ECHO, INFO, UNLINK, then LINK / RPT / CALL
+    from the book: the conf's dvref / dvrpt / dvcall first, then the learned ones (what the
+    rig transmits with: dv_book_learn, kept in the state file as dvref / dvrpt / dvcall).
+    MFK push sets the route made from the repeater in R1 (x6100_remote_dv_route, core
+    dv_route_make), a toast says it; IN USE marks the rig's route (dv_route_of); the title
+    shows R1, NO REPEATER IN R1 when it has none. Closes on AM/FM, GEN, another key, 10 s
+    idle, or when DV ends. Host test: Gateway CQ, Echo, Link REF030 C, Call PA3XYZ and
+    Local CQ read back from fakerig. On the radio: the panel, each route on the 9700 (UR /
+    R2 on its DV screen), the IN USE mark, a dvref line in the conf.
 
 ## Next steps (suggested order)
 
