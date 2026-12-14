@@ -179,6 +179,12 @@ int main(int argc, char **argv)
 	CHECK(run(r, &rx, 15000, &st, ready));
 	run(r, &rx, 3000, &st, NULL);	/* the start-up reads; our first push answered */
 
+	// The rig's supply (2026-12-14), polled by the core (addition 74): fakerig's Vd and Id
+	// through the rig file's tables
+	CHECK(st.rig_vd_valid && st.rig_vd > 5.0 && st.rig_vd < 60.0);
+	CHECK(st.rig_id_valid && st.rig_id >= 0.0 && st.rig_id < 40.0);
+	fprintf(stderr, "rig supply: %.1f V %.1f A\n", st.rig_vd, st.rig_id);
+
 	if (!dv) {
 		CHECK(x6100_remote_has_dv(r) == 0);
 	} else {

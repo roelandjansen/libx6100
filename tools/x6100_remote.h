@@ -158,6 +158,15 @@ typedef struct
 	char dv_tx_ur[9];
 	char dv_tx_r1[9];
 	char dv_tx_r2[9];
+
+	//
+	// The rig's supply (2026-12-14, libx6100_app addition 74): Vd in volts and Id in amps
+	// as its rig file's tables give them; not the X6100's own battery
+	//
+	bool rig_vd_valid;
+	double rig_vd;
+	bool rig_id_valid;
+	double rig_id;
 } x6100_remote_status_t;
 
 typedef struct x6100_remote x6100_remote_t;

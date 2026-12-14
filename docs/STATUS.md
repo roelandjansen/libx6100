@@ -1091,6 +1091,13 @@ Built, not yet tried on the radio (2026-10-25 .. 28):
     key closes. LINK starts as REF, RPT as the call in R1 (the module to choose), CALL
     empty; the 8th place is the module for LINK / RPT, a letter needed. Idle 30 s while
     typing. On the radio: type REF030C and an unknown repeater, both set and offered after.
+79. The remote rig's supply on the head (2026-12-14): RIG 13.8V 1.2A above the meter name,
+    bottom left of the arc meter, RX and TX; the X6100's own battery stays in the info row
+    (the RIG label keeps them apart: an IC-785x shows some 50 V). x6100_remote_status_t
+    rig_vd / rig_id from the core's Vd / Id meters (addition 74: polled at Low, Id at the
+    top while transmitting). Host test: 14.8 V / 1.0 A as IC-9700, 51.9 V / 1.2 A as
+    IC-785x from fakerig. On the radio: where it sits on the meter, the 9700's and the
+    7851's values against their own meters.
 
 ## Next steps (suggested order)
 
