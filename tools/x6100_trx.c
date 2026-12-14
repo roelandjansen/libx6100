@@ -1269,6 +1269,8 @@ static x6100_remote_t *g_remote;
 static bool g_remote_up;		/* link up and the rig file loaded (main loop, from the poll) */
 static bool g_txd_keyed;		/* --remote-tx-dummy: the rig keyed by us */
 static int g_remote_pwr = -1;		/* the rig's RF power setting (0-255), -1 not known: shown under the TX box */
+static double g_rig_vd = -1.0;		/* the rig's supply in V and A, -1 not known: on the meter, bottom left (2026-12-14) */
+static double g_rig_id = -1.0;
 static bool g_txd_mute = true;		/* --remote-tx-dummy: speaker muted while keyed (console txdmute / notxdmute) */
 static double g_txd_cap_sq;		/* --remote-tx-dummy keyed: capture sum of squares (left) ... */
 static uint32_t g_txd_cap_n;		/* ... and frames, since the last log line */
@@ -1834,6 +1836,7 @@ static void rig_leave(x6100_ctl_t *ctl, rx_t *rx)
 	g_remote_up = false;
 	g_txd_keyed = false;
 	g_remote_pwr = -1;
+	g_rig_vd = g_rig_id = -1.0;	/* LOCAL: no rig supply on the meter */
 	g_remote_fil_hz = 0;	/* the head's own filter widths until the rig says */
 	g_remote_tuning = false;
 	g_rig_power = -1;	/* nothing switched on this rig yet */
@@ -1877,6 +1880,7 @@ static void rig_enter(rx_t *rx, int i)
 	g_remote_req = true;
 	g_remote_up = false;
 	g_remote_pwr = -1;
+	g_rig_vd = g_rig_id = -1.0;	/* a rig opened: its supply not known yet */
 	g_remote_fil_hz = 0;	/* the head's own filter widths until the rig says */
 	g_remote_tuning = false;
 	g_rig_power = g_rig_off[i] ? 0 : -1;	/* switched off by us: off (its LAN still answers in standby) */
@@ -10891,6 +10895,29 @@ static void draw_oob(x6100_lcd_t *lcd, const rx_t *rx)
 }
 
 //
+// Remote head (2026-12-14): the rig's supply above the meter name, bottom left of the arc
+// meter, RIG 13.8V 1.2A (Id where the rig has one), in RX and TX. RIG: not the X6100's
+// own battery, which stays in the info row. Fixed cells: %4.1f, so nothing moves
+//
+
+static void draw_rig_supply(x6100_lcd_t *lcd)
+{
+#ifdef X6100_REMOTE
+	char s[24];
+
+	if (!REMOTE_ON || g_rig_vd < 0.0)
+		return;
+	if (g_rig_id >= 0.0)
+		snprintf(s, sizeof(s), "RIG %4.1fV %4.1fA", g_rig_vd, g_rig_id);
+	else
+		snprintf(s, sizeof(s), "RIG %4.1fV", g_rig_vd);
+	x6100_lcd_text(lcd, VU_X + 8, VU_Y + VU_H - 38, 2, s, SCR_DIM);
+#else
+	(void) lcd;
+#endif
+}
+
+//
 // Scope markers as on the IC-7851 (2026-11-07), tagged A, B, T (the IC-7851: M, S, T;
 // 2026-11-07: A and B read better here): A (red) VFO A, B (green) VFO B (RIT on the
 // one in use), T (yellow) the TX frequency (with split on the other VFO); which show:
@@ -11709,6 +11736,7 @@ static void draw_screen(screen_t *scr, const rx_t *rx, bool new_line)
 			rx->meter == 2 ? scr->vu_peak / 0.34 : scr->vu_peak, true, scr->swr, rx->meter, 0);
 		draw_vu(lcd, scr->needle, marker, scale, l1, l2, 0);
 		x6100_lcd_text(lcd, VU_X + 8, VU_Y + VU_H - 20, 2, meter_names[rx->meter], SCR_ACCENT);
+		draw_rig_supply(lcd);
 
 		// Where the TX audio comes from, top left of the dial (MIC HAND in red)
 		bool src_warn;
@@ -11742,6 +11770,7 @@ static void draw_screen(screen_t *scr, const rx_t *rx, bool new_line)
 		}
 		// TX meter selection (F4) shown dimmed, so RX already tells what TX will show
 		x6100_lcd_text(lcd, VU_X + 8, VU_Y + VU_H - 20, 2, meter_names[rx->meter], SCR_DIM);
+		draw_rig_supply(lcd);
 	}
 
 scope:
@@ -16792,6 +16821,10 @@ int main(int argc, char **argv)
 				g_remote_pwr = rs.rf_power;
 				dirty = true;
 			}
+
+			// The rig's supply on the meter (2026-12-14): -1 not known
+			g_rig_vd = rs.rig_vd_valid ? rs.rig_vd : -1.0;
+			g_rig_id = rs.rig_id_valid ? rs.rig_id : -1.0;
 
 			// The rig's filter width: the label and the passband on the scope (rx_filter).
 			// Kept per mode group and FIL while on this rig: right after a FIL change the

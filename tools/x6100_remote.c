@@ -867,6 +867,10 @@ void x6100_remote_poll(x6100_remote_t *r, x6100_remote_status_t *st)
 		snprintf(st->dv_tx_r2, sizeof(st->dv_tx_r2), "%s", rs.dv.r2);
 		snprintf(r->dv_r1, sizeof(r->dv_r1), "%s", rs.dv.r1);
 	}
+	st->rig_vd_valid = rs.meter[RADIO_METER_VD].valid;	/* the rig's supply (addition 74) */
+	st->rig_vd = rs.meter[RADIO_METER_VD].cal;
+	st->rig_id_valid = rs.meter[RADIO_METER_ID].valid;
+	st->rig_id = rs.meter[RADIO_METER_ID].cal;
 
 	// The core asks the ID at the broadcast address 00 until it knows the rig; the 7851
 	// at times does not answer that while its CI-V stream does flow (2026-11-12: 138
