@@ -778,6 +778,8 @@ void x6100_remote_apply(x6100_remote_t *r, const x6100_remote_rx_t *rx)
 	r->sent_valid = true;
 }
 
+static void ant_status(x6100_remote_t *r, const struct radio_state *rs, x6100_remote_status_t *st);
+
 void x6100_remote_poll(x6100_remote_t *r, x6100_remote_status_t *st)
 {
 	static struct radio_state rs;	/* large: not on the stack; one caller (the main loop) */
@@ -785,6 +787,7 @@ void x6100_remote_poll(x6100_remote_t *r, x6100_remote_status_t *st)
 	int64_t t = now_ms();
 
 	memset(st, 0, sizeof(*st));
+	st->ant = st->ant_rx = st->rx_io = -1;	/* not known: no ANT1 shown before the rig says */
 
 	session_get_info(r->s, &info);
 
@@ -893,6 +896,7 @@ void x6100_remote_poll(x6100_remote_t *r, x6100_remote_status_t *st)
 	st->rig_vd = rs.meter[RADIO_METER_VD].cal;
 	st->rig_id_valid = rs.meter[RADIO_METER_ID].valid;
 	st->rig_id = rs.meter[RADIO_METER_ID].cal;
+	ant_status(r, &rs, st);
 
 	// The core asks the ID at the broadcast address 00 until it knows the rig; the 7851
 	// at times does not answer that while its CI-V stream does flow (2026-11-12: 138
@@ -1386,6 +1390,68 @@ bool x6100_remote_no_tuner(const x6100_remote_t *r)
 	const struct rig_def *def = session_rig_def(r->s);
 
 	return def != NULL && rigfile_cmd(def, "Tuner/ATU Status") == NULL;
+}
+
+//
+// The rig's antennas (2026-12-14, as wfba2's ANT key and the app's ANT tag): Antenna
+// ANT1 ... the rig file's Max; RX Antenna as ANT-RX I/O where it is settable up to Max 2
+// (IC-785x, 16 53: the rig refuses RX-ANT 12 aa 01 with I/O A set), else RX-ANT, the
+// Antenna command's second byte, where the rig sends it (RIG_RX_ANT, addition 72). The
+// rig's answer sets the state, the head shows what came back
+//
+
+static const struct rig_cmd *rx_io_cmd(const struct rig_def *def)
+{
+	const struct rig_cmd *c = def != NULL ? rigfile_cmd(def, "RX Antenna") : NULL;
+
+	return c != NULL && c->set && c->max >= 2 ? c : NULL;
+}
+
+bool x6100_remote_has_ant(const x6100_remote_t *r)
+{
+	const struct rig_def *def = session_rig_def(r->s);
+	const struct rig_cmd *c = def != NULL ? rigfile_cmd(def, "Antenna") : NULL;
+
+	return c != NULL && c->set;
+}
+
+static void ant_status(x6100_remote_t *r, const struct radio_state *rs, x6100_remote_status_t *st)
+{
+	const struct rig_def *def = session_rig_def(r->s);
+
+	st->ant = x6100_remote_has_ant(r) && rs->antenna.valid ? rs->antenna.value : -1;
+	st->ant_rx = st->ant >= 0 && rs->antenna_rx.valid ? rs->antenna_rx.value : -1;
+	st->rx_io = rx_io_cmd(def) != NULL && rs->rx_antenna.valid ? rs->rx_antenna.value : -1;
+}
+
+int x6100_remote_ant_next(x6100_remote_t *r)
+{
+	const struct rig_def *def = session_rig_def(r->s);
+	const struct rig_cmd *c = def != NULL ? rigfile_cmd(def, "Antenna") : NULL;
+	const int last = c != NULL && c->max > 0 ? c->max : 1;
+	struct radio_state rs;
+
+	if (!x6100_remote_has_ant(r))
+		return -1;
+	session_get_state(r->s, &rs);
+	return session_set_value(r->s, "Antenna", 0,
+			rs.antenna.valid && rs.antenna.value >= 0 && rs.antenna.value < last ? rs.antenna.value + 1 : 0);
+}
+
+int x6100_remote_ant_rx_next(x6100_remote_t *r)
+{
+	const struct rig_cmd *io = rx_io_cmd(session_rig_def(r->s));
+	struct radio_state rs;
+
+	session_get_state(r->s, &rs);
+	if (io != NULL) {
+		const int v = rs.rx_antenna.valid ? rs.rx_antenna.value : 0;
+
+		return session_set_value(r->s, "RX Antenna", 0, v >= 0 && v < io->max ? v + 1 : 0);
+	}
+	if (!x6100_remote_has_ant(r) || !rs.antenna_rx.valid)
+		return -1;
+	return session_set_value(r->s, RIG_RX_ANT, 0, rs.antenna_rx.value != 0 ? 0 : 1);
 }
 
 //

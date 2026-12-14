@@ -1115,6 +1115,15 @@ Built, not yet tried on the radio (2026-10-25 .. 28):
     GPS message, MY call and the TX message. MFK push / AM/FM / GEN back to the rows,
     another key closes, 30 s idle. x6100_remote_status_t dv_my ... dv_gps_msg. The app has
     the same on a tap of its DV lines. Host test: MY, TX message, position, GPS message.
+83. Antennas from the head (2026-12-14, libx6100_app pin 8c3530c): remote on a rig with
+    Antenna in its rig file (IC-7610, 785x, 7760), APP short steps ANT1 ... the rig file's
+    Max, APP long steps ANT-RX I/O OFF / A / B on the 785x (RX Antenna, 16 53) or RX-ANT
+    on / off elsewhere (12 aa rr), as wfba2's ANT key and the app's ANT tag. On the meter's
+    bottom line after the meter name: ANT2, ANT2 RX, ANT1 IO-A (accent colour while the
+    receive path leaves the antenna in use); a toast on each change, also from the rig's
+    own ANT key. Rigs without Antenna (9700, 705): APP stays the app panel. Host test:
+    ANT1 -> ANT2 and I/O OFF -> A read back from fakerig (785x); 9700 has none. Check:
+    7851 APP short / long, the rig following, the toast on a change at the rig.
 
 ## Next steps (suggested order)
 
