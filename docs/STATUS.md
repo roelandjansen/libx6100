@@ -1104,6 +1104,10 @@ Built, not yet tried on the radio (2026-10-25 .. 28):
     was only seen in the route panel: a call could go out still on Echo or still linked.
     The app shows the same line (dv_route_text, one wording for both). On the radio: the
     row with each route, amber after an echo test.
+81. Consistency with wfba2 and the app (2026-12-14): the route panel no longer offers the
+    repeater in R1 as an RPT route (every route goes through it; the app left it out
+    already). libx6100_app pin 0cc5b00, as wfba2: one core for the three. wfba2 now hides
+    a caller from before the connect too, and has REPLY; the app has Reply in its list.
 
 ## Next steps (suggested order)
 
