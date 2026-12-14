@@ -156,6 +156,20 @@ static bool heard(const x6100_remote_status_t *st)
 	return st->dv_heard && strcmp(st->dv_call, "PA3XYZ") == 0 && st->dv_dist_valid;
 }
 
+// The rig's antennas (2026-12-14, the APP key while remote): known, then the one asked
+static int G_WANT_ANT;
+static int G_WANT_IO;
+
+static bool ant_known(const x6100_remote_status_t *st)
+{
+	return st->ant >= 0 && st->rx_io >= 0;
+}
+
+static bool ant_is(const x6100_remote_status_t *st)
+{
+	return st->ant == G_WANT_ANT && st->rx_io == G_WANT_IO;
+}
+
 int main(int argc, char **argv)
 {
 	x6100_remote_cfg_t cfg = { .host = "127.0.0.1", .port = 50001, .user = "u", .pass = "p", .tx_dummy = false };
@@ -187,7 +201,24 @@ int main(int argc, char **argv)
 
 	if (!dv) {
 		CHECK(x6100_remote_has_dv(r) == 0);
+
+		// The antennas (2026-12-14): ANT1-4 and ANT-RX I/O OFF / A / B on the 785x; the
+		// APP key's next antenna and next I/O, read back from the rig
+		CHECK(x6100_remote_has_ant(r));
+		CHECK(run(r, &rx, 15000, &st, ant_known));
+		fprintf(stderr, "ant: ANT%d  rx-ant %d  rx-io %d\n", st.ant + 1, st.ant_rx, st.rx_io);
+		G_WANT_ANT = st.ant < 3 ? st.ant + 1 : 0;
+		G_WANT_IO = st.rx_io;
+		CHECK(x6100_remote_ant_next(r) == 0);
+		CHECK(run(r, &rx, 8000, &st, ant_is));
+		G_WANT_IO = st.rx_io < 2 ? st.rx_io + 1 : 0;
+		CHECK(x6100_remote_ant_rx_next(r) == 0);
+		CHECK(run(r, &rx, 8000, &st, ant_is));
+		fprintf(stderr, "ant: ANT%d  rx-ant %d  rx-io %d\n", st.ant + 1, st.ant_rx, st.rx_io);
 	} else {
+		CHECK(!x6100_remote_has_ant(r));	/* IC-9700: no Antenna command */
+		CHECK(x6100_remote_ant_next(r) == -1);
+
 		CHECK(x6100_remote_has_dv(r) == 1);
 
 		// DV set on the rig: the head takes it over as X6100_MODE_DV (by name)

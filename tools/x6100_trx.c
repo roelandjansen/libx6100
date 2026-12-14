@@ -1272,6 +1272,9 @@ static bool g_txd_keyed;		/* --remote-tx-dummy: the rig keyed by us */
 static int g_remote_pwr = -1;		/* the rig's RF power setting (0-255), -1 not known: shown under the TX box */
 static double g_rig_vd = -1.0;		/* the rig's supply in V and A, -1 not known: on the meter, bottom left (2026-12-14) */
 static double g_rig_id = -1.0;
+static int g_rig_ant = -1;		/* the rig's antenna 0 ANT1 ..., RX-ANT 0 / 1, ANT-RX I/O 0-2; -1 not known or none (2026-12-14) */
+static int g_rig_ant_rx = -1;
+static int g_rig_rx_io = -1;
 static bool g_txd_mute = true;		/* --remote-tx-dummy: speaker muted while keyed (console txdmute / notxdmute) */
 static double g_txd_cap_sq;		/* --remote-tx-dummy keyed: capture sum of squares (left) ... */
 static uint32_t g_txd_cap_n;		/* ... and frames, since the last log line */
@@ -1838,6 +1841,7 @@ static void rig_leave(x6100_ctl_t *ctl, rx_t *rx)
 	g_txd_keyed = false;
 	g_remote_pwr = -1;
 	g_rig_vd = g_rig_id = -1.0;	/* LOCAL: no rig supply on the meter */
+	g_rig_ant = g_rig_ant_rx = g_rig_rx_io = -1;
 	g_remote_fil_hz = 0;	/* the head's own filter widths until the rig says */
 	g_remote_tuning = false;
 	g_rig_power = -1;	/* nothing switched on this rig yet */
@@ -1882,6 +1886,7 @@ static void rig_enter(rx_t *rx, int i)
 	g_remote_up = false;
 	g_remote_pwr = -1;
 	g_rig_vd = g_rig_id = -1.0;	/* a rig opened: its supply not known yet */
+	g_rig_ant = g_rig_ant_rx = g_rig_rx_io = -1;
 	g_remote_fil_hz = 0;	/* the head's own filter widths until the rig says */
 	g_remote_tuning = false;
 	g_rig_power = g_rig_off[i] ? 0 : -1;	/* switched off by us: off (its LAN still answers in standby) */
@@ -5668,6 +5673,15 @@ static bool on_key(rx_t *rx, int key)
 		rx->msedit_since = now_ms();
 		break;
 	case X6100_KEY_APP:	/* short: app panel; long: SWR scan */
+#ifdef X6100_REMOTE
+		// Remote on a rig with antennas (2026-12-14): the next antenna, as the rig's ANT
+		// key; the SWR scan measures the head's own transmitter, nothing of the rig's
+		if (REMOTE_ON && g_remote != NULL && x6100_remote_has_ant(g_remote)) {
+			if (x6100_remote_ant_next(g_remote) != 0)
+				toast("ANT: RIG REFUSED");
+			break;
+		}
+#endif
 		rx->apedit = !rx->apedit;
 		rx->apedit_since = now_ms();
 		break;
@@ -6094,6 +6108,15 @@ static bool on_long_key(rx_t *rx, int key)
 		g_send.repeat = msg_start(rx, rx->msedit_par + 1);
 		return true;
 	case X6100_KEY_APP:	/* long: SWR scan */
+#ifdef X6100_REMOTE
+		// Remote on a rig with antennas: ANT-RX I/O OFF / A / B (IC-785x) or RX-ANT on /
+		// off (IC-7610, 7760), as the rig's ANT key held
+		if (REMOTE_ON && g_remote != NULL && x6100_remote_has_ant(g_remote)) {
+			if (x6100_remote_ant_rx_next(g_remote) != 0)
+				toast("ANT: NO RX-ANT ON THIS RIG");
+			return true;
+		}
+#endif
 		rx->apedit = false;
 		scan_start(rx);
 		return true;
@@ -11004,6 +11027,19 @@ static void draw_oob(x6100_lcd_t *lcd, const rx_t *rx)
 }
 
 //
+// The rig's antenna as text (2026-12-14): ANT2, ANT2 RX, ANT1 IO-A / IO-B; on the meter
+// and in the toast on a change
+//
+
+#ifdef X6100_REMOTE
+static void ant_text(char *s, size_t size)
+{
+	snprintf(s, size, "ANT%d%s%s", g_rig_ant + 1, g_rig_ant_rx > 0 ? " RX" : "",
+		g_rig_rx_io == 1 ? " IO-A" : g_rig_rx_io == 2 ? " IO-B" : "");
+}
+#endif
+
+//
 // Remote head (2026-12-14): the rig's supply above the meter name, bottom left of the arc
 // meter, RIG 13.8V 1.2A (Id where the rig has one), in RX and TX. RIG: not the X6100's
 // own battery, which stays in the info row. Fixed cells: %4.1f, so nothing moves
@@ -11014,7 +11050,19 @@ static void draw_rig_supply(x6100_lcd_t *lcd)
 #ifdef X6100_REMOTE
 	char s[24];
 
-	if (!REMOTE_ON || g_rig_vd < 0.0)
+	if (!REMOTE_ON)
+		return;
+
+	// The rig's antenna (2026-12-14), after the meter name at a fixed place (SWR the
+	// widest): ANT2, ANT2 RX (RX-ANT), ANT1 IO-A (785x ANT-RX I/O),
+	// in the accent colour while the receive path leaves the antenna in use
+	if (g_rig_ant >= 0) {
+		ant_text(s, sizeof(s));
+		x6100_lcd_text(lcd, VU_X + 8 + x6100_lcd_text_width("SWR ", 2), VU_Y + VU_H - 20, 2, s,
+				g_rig_ant_rx > 0 || g_rig_rx_io > 0 ? SCR_ACCENT : SCR_DIM);
+	}
+
+	if (g_rig_vd < 0.0)
 		return;
 	if (g_rig_id >= 0.0)
 		snprintf(s, sizeof(s), "RIG %4.1fV %4.1fA", g_rig_vd, g_rig_id);
@@ -16954,6 +17002,22 @@ int main(int argc, char **argv)
 			// The rig's supply on the meter (2026-12-14): -1 not known
 			g_rig_vd = rs.rig_vd_valid ? rs.rig_vd : -1.0;
 			g_rig_id = rs.rig_id_valid ? rs.rig_id : -1.0;
+
+			// The rig's antenna on the meter (2026-12-14); a toast on a change from a
+			// known one, the APP key's or the rig's own ANT key's
+			if (rs.ant != g_rig_ant || rs.ant_rx != g_rig_ant_rx || rs.rx_io != g_rig_rx_io) {
+				const bool known = g_rig_ant >= 0 && rs.ant >= 0;
+				char a[24];
+
+				g_rig_ant = rs.ant;
+				g_rig_ant_rx = rs.ant_rx;
+				g_rig_rx_io = rs.rx_io;
+				if (known) {
+					ant_text(a, sizeof(a));
+					toast(a);
+				}
+				dirty = true;
+			}
 
 			// The rig's filter width: the label and the passband on the scope (rx_filter).
 			// Kept per mode group and FIL while on this rig: right after a FIL change the

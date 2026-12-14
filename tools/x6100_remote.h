@@ -187,6 +187,15 @@ typedef struct
 	int dv_gps_speed_tenths;	/* 0.1 km/h, -1 none */
 	char dv_gps_time[20];
 	char dv_gps_msg[56];		/* "PA3XYZ-7: message" (call 9, ": ", message 43) */
+
+	//
+	// The rig's antennas (2026-12-14, the APP key while remote): ant 0 ANT1 ..., -1 not
+	// known or no Antenna command; ant_rx RX-ANT of that antenna 0 / 1, -1 where the rig
+	// sends no such byte; rx_io ANT-RX I/O 0 OFF, 1 A, 2 B (IC-785x), -1 none
+	//
+	int ant;
+	int ant_rx;
+	int rx_io;
 } x6100_remote_status_t;
 
 typedef struct x6100_remote x6100_remote_t;
@@ -274,6 +283,14 @@ int x6100_remote_dv_route(x6100_remote_t *r, int kind, const char *target);
 
 // The rig's tuner: tune now (TX rigs only; 0 sent, < 0 refused or no tuner)
 int x6100_remote_tune(x6100_remote_t *r);
+
+// The rig's antennas (2026-12-14): has_ant true where its rig file has Antenna; ant_next
+// the next antenna up to the rig file's Max, then ANT1; ant_rx_next ANT-RX I/O OFF / A / B
+// on a rig with RX Antenna up to Max 2 (IC-785x), else RX-ANT on / off where the rig
+// sends that byte (IC-7610, 7760). 0 sent; -1 the rig has none or its state is not in
+bool x6100_remote_has_ant(const x6100_remote_t *r);
+int x6100_remote_ant_next(x6100_remote_t *r);
+int x6100_remote_ant_rx_next(x6100_remote_t *r);
 
 // The rig has D-STAR (its rig file has a mode named DV; IC-9700, IC-705, IC-905): 1 yes,
 // 0 no, -1 not known yet (the rig file not in); X6100_MODE_DV then works both ways

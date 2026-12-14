@@ -84,7 +84,7 @@ Out-of-range frequency arguments are refused (a stray `20` is not 20 Hz).
 | GEN | settings panel: brightness, CAT, wfserver, NTP (MFK turn = row, push = switch or edit, long = default: see Panels; GEN, other key or 10 s idle closes) | status page: IP, uptime, battery, CAT, NTP result, build (any key or 30 s closes). Held on to 1.5 s: the RIG panel (2026-11-14): LOCAL and the rigs of remote.conf with RX / TRX and the link of the one in use (no hosts shown); MFK turn chooses, push switches (not while transmitting), hold switches the rig in use on or off (off: hold again within 3 s; the rig's LAN must stay alive in standby; 2026-11-15; since 2026-12-12 off also takes the LAN link down and goes back to LOCAL after 1.5 s: choose the rig again and hold to switch it on), GEN, another key or 30 s closes |
 | KEY | key type: straight / paddle / paddle reversed | keyer panel |
 | MSG | message panel: M1-M8, MFK push sends (see Messages) | send the selected message again every `msgrepeat` s |
-| APP | app panel: SWR SCAN, MFK push starts | SWR scan of the band segment the VFO is in |
+| APP | app panel: SWR SCAN, MFK push starts; remote on a rig with antennas: next antenna (ANT1 ...) | SWR scan of the band segment the VFO is in; remote on a rig with antennas: ANT-RX I/O OFF / A / B (785x) or RX-ANT on / off |
 
 ## Panels and the MFK knob
 
