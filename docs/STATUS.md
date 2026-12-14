@@ -1084,6 +1084,13 @@ Built, not yet tried on the radio (2026-10-25 .. 28):
     idle, or when DV ends. Host test: Gateway CQ, Echo, Link REF030 C, Call PA3XYZ and
     Local CQ read back from fakerig. On the radio: the panel, each route on the 9700 (UR /
     R2 on its DV screen), the IN USE mark, a dvref line in the conf.
+78. D-STAR character editor on the remote head, phase 4 (2026-12-13): the route panel's
+    last rows NEW LINK / NEW RPT / NEW CALL. 8 places: MFK turn the character (space, A-Z,
+    0-9, /), push the next place (round), MFK held sets: into the learned book (state file)
+    and the route to the rig from the repeater in R1; AM/FM or GEN back to the rows, another
+    key closes. LINK starts as REF, RPT as the call in R1 (the module to choose), CALL
+    empty; the 8th place is the module for LINK / RPT, a letter needed. Idle 30 s while
+    typing. On the radio: type REF030C and an unknown repeater, both set and offered after.
 
 ## Next steps (suggested order)
 

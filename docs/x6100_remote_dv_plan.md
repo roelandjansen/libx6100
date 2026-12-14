@@ -1,7 +1,7 @@
 # x6100_trx remote head: D-STAR (DV)
 
 Date: 20261213
-Status: phases 1-3 and 5 done (STATUS items 75-77; DV TX via the dummy verified); phase 4 (spinner) to do
+Status: all phases done (STATUS items 75-78; DV TX via the dummy verified); phase 3 and 4 on the radio to check
 
 ## Decisions
 
