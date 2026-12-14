@@ -12095,6 +12095,26 @@ overlays:
 		}
 	}
 
+#ifdef X6100_REMOTE
+	//
+	// D-STAR: the route the rig transmits with (2026-12-14, libx6100_app addition 75), in
+	// DV on its own row under the two received ones, caller or not, so nothing moves:
+	// TX GATEWAY CQ VIA PI1UTR B; amber for ECHO / INFO / UNLINK (commands to the repeater,
+	// no QSO: a call does not go out on them unnoticed)
+	//
+	if (REMOTE_ON && rx->mode == X6100_MODE_DV && g_dv.tx_valid) {
+		char tx[64], s[72];
+		const enum dv_route k = dv_route_text(g_dv.tx_ur, g_dv.tx_r1, g_dv.tx_r2, tx, sizeof(tx));
+
+		if (k != DV_NONE) {
+			snprintf(s, sizeof(s), "TX %s", tx);
+			upcase(s);
+			x6100_lcd_fill(lcd, LBL_W + 4, SPEC_Y + 88, x6100_lcd_text_width(s, 2) + 8, 18, 0x000000);
+			x6100_lcd_text(lcd, LBL_W + 8, SPEC_Y + 90, 2, s, dv_route_is_command(k) ? 0xFFB020 : SCR_ACCENT);
+		}
+	}
+#endif
+
 	//
 	// Memory / band scan running (2026-11-20): at the same place, green
 	//
