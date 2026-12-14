@@ -114,6 +114,7 @@ struct x6100_remote
 	// What the rig last reported
 	//
 	uint64_t rig_freq;
+	char dv_r1[9];		/* D-STAR R1 as the rig last had it ("" not known): the local repeater */
 	int rig_mode_num;
 	int rig_mode_data;
 	int rig_filter;
@@ -859,6 +860,13 @@ void x6100_remote_poll(x6100_remote_t *r, x6100_remote_status_t *st)
 
 	session_get_state(r->s, &rs);
 	dv_status(&rs, st);
+	if (rs.dv.tx_valid) {	/* to transmit with: the route panel, the book */
+		st->dv_tx_valid = true;
+		snprintf(st->dv_tx_ur, sizeof(st->dv_tx_ur), "%s", rs.dv.ur);
+		snprintf(st->dv_tx_r1, sizeof(st->dv_tx_r1), "%s", rs.dv.r1);
+		snprintf(st->dv_tx_r2, sizeof(st->dv_tx_r2), "%s", rs.dv.r2);
+		snprintf(r->dv_r1, sizeof(r->dv_r1), "%s", rs.dv.r1);
+	}
 
 	// The core asks the ID at the broadcast address 00 until it knows the rig; the 7851
 	// at times does not answer that while its CI-V stream does flow (2026-11-12: 138
@@ -1241,6 +1249,15 @@ void x6100_remote_tx_gain(x6100_remote_t *r, int percent)
 void x6100_remote_trace(x6100_remote_t *r, bool on)
 {
 	session_set_trace(r->s, on);
+}
+
+int x6100_remote_dv_route(x6100_remote_t *r, int kind, const char *target)
+{
+	struct dv_calls c;
+
+	if (r->dv_r1[0] == '\0' || dv_route_make((enum dv_route) kind, r->dv_r1, target, &c) != 0)
+		return -1;
+	return session_set_dv_tx(r->s, c.ur, c.r1, c.r2);
 }
 
 //

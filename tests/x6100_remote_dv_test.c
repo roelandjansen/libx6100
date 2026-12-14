@@ -22,6 +22,7 @@
 
 #include "x6100_pcm.h"
 #include "../tools/x6100_remote.h"
+#include "core/dv.h"
 
 static int G_FAIL;
 
@@ -117,6 +118,38 @@ static bool to_dv(const x6100_remote_status_t *st)
 	return st->mode_changed && st->mode == X6100_MODE_DV;
 }
 
+// Phase 3: the UR / R2 the rig holds, as wanted (fakerig stores what is set)
+static const char *G_WANT_UR;
+static const char *G_WANT_R2;
+
+static bool tx_is(const x6100_remote_status_t *st)
+{
+	return st->dv_tx_valid && strcmp(st->dv_tx_ur, G_WANT_UR) == 0 && strcmp(st->dv_tx_r2, G_WANT_R2) == 0
+		&& strcmp(st->dv_tx_r1, "PI1FAK B") == 0;
+}
+
+static bool route(x6100_remote_t *r, const x6100_remote_rx_t *rx, x6100_remote_status_t *st, int kind,
+	const char *target, const char *ur, const char *r2)
+{
+	G_WANT_UR = ur;
+	G_WANT_R2 = r2;
+	if (x6100_remote_dv_route(r, kind, target) != 0) {
+		fprintf(stderr, "route %d %s: not sent\n", kind, target != NULL ? target : "");
+		return false;
+	}
+	if (!run(r, rx, 6000, st, tx_is)) {
+		fprintf(stderr, "route %d %s: rig has UR [%s] R1 [%s] R2 [%s]\n", kind, target != NULL ? target : "",
+			st->dv_tx_ur, st->dv_tx_r1, st->dv_tx_r2);
+		return false;
+	}
+	return true;
+}
+
+static bool tx_known(const x6100_remote_status_t *st)
+{
+	return st->dv_tx_valid;
+}
+
 // fakerig's heard caller (PA3XYZ /9700 to CQCQCQ via PI1FAK G) with its D-PRS position
 static bool heard(const x6100_remote_status_t *st)
 {
@@ -178,6 +211,15 @@ int main(int argc, char **argv)
 		CHECK(st.dv_locator[0] != '\0' && st.dv_km > 20.0 && st.dv_km < 60.0);
 		fprintf(stderr, "dv: %s /%s > %s  R1 %s  %s %.0f km %03d deg  %s\n", st.dv_call, st.dv_note, st.dv_ur,
 			st.dv_r1, st.dv_locator, st.dv_km, st.dv_bearing, st.dv_msg);
+
+		// Phase 3: routes from the repeater in R1 (fakerig: PI1FAK B), read back from the rig
+		CHECK(run(r, &rx, 6000, &st, tx_known));
+		CHECK(strcmp(st.dv_tx_r1, "PI1FAK B") == 0);
+		CHECK(route(r, &rx, &st, DV_GATEWAY, NULL, "CQCQCQ  ", "PI1FAK G"));
+		CHECK(route(r, &rx, &st, DV_ECHO, NULL, "       E", "PI1FAK G"));
+		CHECK(route(r, &rx, &st, DV_LINK, "REF030 C", "REF030CL", "PI1FAK G"));
+		CHECK(route(r, &rx, &st, DV_CALL, "PA3XYZ", "PA3XYZ  ", "PI1FAK G"));
+		CHECK(route(r, &rx, &st, DV_LOCAL, NULL, "CQCQCQ  ", "        "));
 	}
 
 	x6100_remote_close(r);
