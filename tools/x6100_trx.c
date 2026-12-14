@@ -485,6 +485,10 @@ typedef struct
 	bool dvedit;		/* DV route panel (AM/FM held in DV, remote head; 2026-12-13) */
 	int dvedit_par;		/* selected row */
 	uint64_t dvedit_since;
+	bool dvspin;		/* the panel's character editor (NEW LINK / RPT / CALL; phase 4) */
+	int dvspin_kind;	/* DV_LINK, DV_REPEATER or DV_CALL */
+	int dvspin_pos;		/* the character being set, 0-7 (7: the module for LINK / RPT) */
+	char dvspin_buf[9];	/* 8 characters, space padded */
 
 	//
 	// Meter shown on the dial during TX (F4): 0 Po, 1 SWR, 2 ALC
@@ -2353,13 +2357,14 @@ static void dv_lines(char *l1, size_t n1, char *l2, size_t n2)
 // and calls of the book (the conf's first, then the learned ones, each once)
 //
 
-#define DVROW_MAX	(6 + DVB_N * DV_LISTS * DV_BOOK_N)
+#define DVROW_MAX	(6 + DVB_N * DV_LISTS * DV_BOOK_N + 3)	/* + NEW LINK / RPT / CALL (phase 4) */
 
 typedef struct
 {
 	int kind;			/* enum dv_route */
 	char target[DV_FIELD + 1];	/* the call, "PI1ALK B", "REF030 C"; "" none */
 	char label[32];
+	bool spin;			/* NEW LINK / RPT / CALL: the character editor (phase 4) */
 } dvrow_t;
 
 static bool dvrow_has(const dvrow_t *row, int n, int kind, const char *target)
@@ -2377,6 +2382,8 @@ static int dv_rows(dvrow_t *row, int max)
 		{ DV_LIST_REF, DV_LINK, "LINK" }, { DV_LIST_RPT, DV_REPEATER, "RPT" }, { DV_LIST_CALL, DV_CALL, "CALL" },
 	};
 	int n = 0;
+
+	memset(row, 0, (size_t) max * sizeof(row[0]));	/* spin and target cleared for every row */
 
 	if (g_dv.heard && g_dv.call[0] != '\0' && n < max) {
 		row[n].kind = DV_CALL;
@@ -2410,6 +2417,20 @@ static int dv_rows(dvrow_t *row, int max)
 			}
 		}
 	}
+	// Phase 4: a new reflector, repeater or call, typed in with the MFK
+	{
+		static const struct { int kind; const char *label; } news[] = {
+			{ DV_LINK, "NEW LINK..." }, { DV_REPEATER, "NEW RPT..." }, { DV_CALL, "NEW CALL..." },
+		};
+
+		for (size_t i = 0; i < sizeof(news) / sizeof(news[0]) && n < max; i++) {
+			memset(&row[n], 0, sizeof(row[n]));
+			row[n].kind = news[i].kind;
+			row[n].spin = true;
+			snprintf(row[n].label, sizeof(row[n].label), "%s", news[i].label);
+			n++;
+		}
+	}
 	for (int i = 0; i < n; i++)
 		upcase(row[i].label);
 	return n;
@@ -2429,13 +2450,97 @@ static int dv_row_in_use(const dvrow_t *row, int n)
 	// The kind, and the target where it has one (a call is in one row only: the rows hold
 	// no kind and target twice, the reply row first)
 	for (int i = 0; i < n; i++)
-		if (row[i].kind == (int) kind && (row[i].target[0] == '\0' || strcasecmp(row[i].target, target) == 0))
+		if (!row[i].spin && row[i].kind == (int) kind
+				&& (row[i].target[0] == '\0' || strcasecmp(row[i].target, target) == 0))
 			return i;
 	return -1;
 }
 
-// Set the selected row's route on the rig; a toast says what happened
-static void dv_row_set(const rx_t *rx)
+//
+// The character editor (phase 4, NEW LINK / RPT / CALL): 8 places, MFK turn the character
+// (space, A-Z, 0-9, /), push the next place, hold: set. LINK and RPT: the 8th place is the
+// module. LINK starts as REF, RPT as the repeater in R1 (only its last letters to change)
+//
+
+static const char C_DVSPIN_SET[] = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/";
+
+static void dv_spin_start(rx_t *rx, int kind)
+{
+	char *b = rx->dvspin_buf;
+
+	rx->dvspin = true;
+	rx->dvspin_kind = kind;
+	memset(b, ' ', DV_FIELD);
+	b[DV_FIELD] = '\0';
+	if (kind == DV_LINK)
+		memcpy(b, "REF", 3);
+	else if (kind == DV_REPEATER && g_dv.tx_valid)
+		memcpy(b, g_dv.tx_r1, DV_FIELD - 1);	/* its call, the module left to choose */
+	for (rx->dvspin_pos = 0; rx->dvspin_pos < DV_FIELD - 1 && b[rx->dvspin_pos] != ' '; rx->dvspin_pos++)
+		;	/* the first free place */
+}
+
+static void dv_spin_turn(rx_t *rx, int dir)
+{
+	const int n = (int) sizeof(C_DVSPIN_SET) - 1;
+	char *c = &rx->dvspin_buf[rx->dvspin_pos];
+	const char *p = strchr(C_DVSPIN_SET, *c);
+	const int i = p != NULL ? (int) (p - C_DVSPIN_SET) : 0;
+
+	*c = C_DVSPIN_SET[(i + dir + n) % n];
+}
+
+// Hold: the entry checked, into the learned book, the route set. A call needs its first
+// place; LINK / RPT their call in front and a module letter in the 8th place
+static void dv_spin_save(rx_t *rx)
+{
+	const char *b = rx->dvspin_buf;
+	char entry[DV_FIELD + 1], msg[sizeof(g_toast)];
+	const bool call = rx->dvspin_kind == DV_CALL;
+	int list, rc;
+
+	if (b[0] == ' ') {
+		toast("TYPE THE CALL FROM PLACE 1");
+		return;
+	}
+	if (!call && !isalpha((unsigned char) b[DV_FIELD - 1])) {
+		toast("MODULE LETTER IN PLACE 8");
+		return;
+	}
+	if (call) {
+		char t[DV_FIELD + 1];
+		size_t k;
+
+		snprintf(t, sizeof(t), "%s", b);
+		for (k = strlen(t); k > 0 && t[k - 1] == ' '; k--)
+			t[k - 1] = '\0';
+		dv_field(entry, t);
+		list = DV_LIST_CALL;
+	} else {
+		snprintf(entry, sizeof(entry), "%s", b);
+		list = rx->dvspin_kind == DV_LINK ? DV_LIST_REF : DV_LIST_RPT;
+	}
+	dv_book_add(&g_dvbook[DVB_LEARNED], list, entry);
+
+	{
+		char t[DV_FIELD + 1];
+		size_t k;
+
+		snprintf(t, sizeof(t), "%s", entry);
+		for (k = strlen(t); k > 0 && t[k - 1] == ' '; k--)
+			t[k - 1] = '\0';
+		rc = g_remote != NULL ? x6100_remote_dv_route(g_remote, rx->dvspin_kind, t) : -2;
+		snprintf(msg, sizeof(msg), "%s %s", rx->dvspin_kind == DV_LINK ? "LINK" : rx->dvspin_kind == DV_REPEATER
+			? "RPT" : "CALL", t);
+		fprintf(stderr, "\ndv route: %s (typed)%s\n", msg, rc == 0 ? "" : rc == -1 ? ": no repeater in R1" : ": not sent");
+	}
+	toast(rc == 0 ? msg : rc == -1 ? "NO REPEATER IN R1" : "ROUTE NOT SENT");
+	rx->dvspin = rx->dvedit = false;
+}
+
+// Set the selected row's route on the rig; a toast says what happened. A NEW row starts
+// the character editor instead (the panel stays open)
+static void dv_row_set(rx_t *rx)
 {
 	dvrow_t row[DVROW_MAX];
 	const int n = dv_rows(row, DVROW_MAX);
@@ -2444,6 +2549,10 @@ static void dv_row_set(const rx_t *rx)
 
 	if (g_remote == NULL || rx->dvedit_par < 0 || rx->dvedit_par >= n)
 		return;
+	if (row[rx->dvedit_par].spin) {
+		dv_spin_start(rx, row[rx->dvedit_par].kind);
+		return;
+	}
 	rc = x6100_remote_dv_route(g_remote, row[rx->dvedit_par].kind,
 		row[rx->dvedit_par].target[0] != '\0' ? row[rx->dvedit_par].target : NULL);
 	if (rc == 0)
@@ -5395,22 +5504,36 @@ static bool on_key(rx_t *rx, int key)
 
 #ifdef X6100_REMOTE
 	//
-	// DV route panel open (2026-12-13): MFK push sets the route chosen and closes it; AM/FM
-	// or GEN closes it; any other key closes it and does its normal job
+	// DV route panel open (2026-12-13): MFK push sets the route chosen and closes it (a NEW
+	// row: the character editor); AM/FM or GEN closes it; any other key closes it and does
+	// its normal job. In the character editor (phase 4): MFK push the next place, AM/FM or
+	// GEN back to the rows; any other key closes all (MFK held sets: on_long_key)
 	//
 	if (rx->dvedit) {
 		rx->dvedit_since = now_ms();
 
-		if (key == X6100_KEY_MFK_PUSH) {
-			dv_row_set(rx);
+		if (rx->dvspin) {
+			if (key == X6100_KEY_MFK_PUSH) {
+				rx->dvspin_pos = (rx->dvspin_pos + 1) % DV_FIELD;
+				return true;
+			}
+			rx->dvspin = false;
+			if (key == X6100_KEY_AMFM || key == X6100_KEY_GEN)
+				return true;
 			rx->dvedit = false;
-			return true;
+		} else {
+			if (key == X6100_KEY_MFK_PUSH) {
+				dv_row_set(rx);
+				if (!rx->dvspin)
+					rx->dvedit = false;
+				return true;
+			}
+
+			rx->dvedit = false;
+
+			if (key == X6100_KEY_AMFM || key == X6100_KEY_GEN)
+				return true;
 		}
-
-		rx->dvedit = false;
-
-		if (key == X6100_KEY_AMFM || key == X6100_KEY_GEN)
-			return true;
 	}
 
 	//
@@ -5695,6 +5818,16 @@ static bool on_long_key(rx_t *rx, int key)
 	}
 
 #ifdef X6100_REMOTE
+	// DV character editor (phase 4): MFK held sets what was typed (into the book, the route
+	// to the rig); another long press closes the panel, AM/FM below
+	if (rx->dvedit && rx->dvspin && key == X6100_KEY_MFK_PUSH) {
+		rx->dvedit_since = now_ms();
+		dv_spin_save(rx);
+		return true;
+	}
+#endif
+
+#ifdef X6100_REMOTE
 	// RIG panel open, MFK held: the rig on / off (on the line of the rig in use)
 	if (rx->rigedit && key == X6100_KEY_MFK_PUSH) {
 		rx->rigedit_since = now_ms();
@@ -5950,7 +6083,7 @@ static bool on_long_key(rx_t *rx, int key)
 		// DV on a remote rig with D-STAR: the route panel (2026-12-13), on the route the rig
 		// has; held again it closes
 		if (rx->dvedit) {
-			rx->dvedit = false;
+			rx->dvedit = rx->dvspin = false;
 			return true;
 		}
 		if (rx->mode == X6100_MODE_DV && rig_dv() == 1) {
@@ -6134,6 +6267,13 @@ static bool on_knob(rx_t *rx, input_t in, int value)
 		return true;
 	case IN_MFK:
 #ifdef X6100_REMOTE
+		// DV character editor (phase 4): MFK turns the character in place
+		if (rx->dvedit && rx->dvspin) {
+			dv_spin_turn(rx, value * X6100_DIR_MFK > 0 ? 1 : -1);
+			rx->dvedit_since = now_ms();
+			return true;
+		}
+
 		// DV route panel: MFK chooses the row (round)
 		if (rx->dvedit) {
 			dvrow_t row[DVROW_MAX];
@@ -9461,8 +9601,52 @@ static void draw_rig_panel(x6100_lcd_t *lcd, const rx_t *rx)
 // made from it
 //
 
+// The character editor (phase 4): the 8 places, the one being set highlighted, free
+// places as a dim _, MODULE under the 8th for LINK / RPT; below it what the hold sets
+static void draw_dv_spin(x6100_lcd_t *lcd, const rx_t *rx)
+{
+	const int px = LBL_W + 8, py = SPEC_Y + 14, pw = 560, ph = 30 + 3 * 21;
+	const int cw = x6100_lcd_text_width("W", 3) + 10, x0 = px + 20, y0 = py + 34;
+	const uint32_t sel = 0x2E2348, dim = 0x8A82A0, white = 0xF0F0F0, violet = 0xB080FF;
+	const bool mod = rx->dvspin_kind != DV_CALL;
+	const char *what = rx->dvspin_kind == DV_LINK ? "LINK" : rx->dvspin_kind == DV_REPEATER ? "RPT" : "CALL";
+	char title[24], shows[40];
+
+	snprintf(title, sizeof(title), "DV NEW %s", what);
+	gen_frame(lcd, px, py, pw, ph, title, "MFK: CHARACTER  PUSH: NEXT  HOLD: SET  AM/FM: BACK");
+
+	for (int i = 0; i < DV_FIELD; i++) {
+		const int x = x0 + i * cw + (mod && i == DV_FIELD - 1 ? cw / 2 : 0);	/* the module set apart */
+		const char c = rx->dvspin_buf[i];
+		char s[2] = { c == ' ' ? '_' : c, '\0' };
+
+		if (i == rx->dvspin_pos)
+			x6100_lcd_fill(lcd, x - 4, y0 - 4, cw - 2, 30, sel);
+		x6100_lcd_text(lcd, x, y0, 3, s, c == ' ' ? dim : i == rx->dvspin_pos ? white : violet);
+	}
+	if (mod)
+		x6100_lcd_text(lcd, x0 + (DV_FIELD - 1) * cw + cw / 2 - 6, y0 + 28, 1, "MODULE", dim);
+
+	// What the hold sets, as the route rows name it
+	{
+		char t[DV_FIELD + 1];
+		size_t k;
+
+		snprintf(t, sizeof(t), "%s", rx->dvspin_buf);
+		for (k = strlen(t); k > 0 && t[k - 1] == ' '; k--)
+			t[k - 1] = '\0';
+		snprintf(shows, sizeof(shows), "%s %s", what, t);
+		x6100_lcd_text(lcd, x0 + DV_FIELD * cw + cw, y0 + 8, 2, shows, dim);
+	}
+}
+
 static void draw_dv_panel(x6100_lcd_t *lcd, const rx_t *rx)
 {
+	if (rx->dvspin) {	/* NEW LINK / RPT / CALL: the character editor in its place (phase 4) */
+		draw_dv_spin(lcd, rx);
+		return;
+	}
+
 	dvrow_t row[DVROW_MAX];
 	const int n = dv_rows(row, DVROW_MAX), u = dv_row_in_use(row, n);
 	const int vis = n < 6 ? n : 6, top = clampi(rx->dvedit_par - 2, 0, n - vis);
@@ -16213,8 +16397,8 @@ int main(int argc, char **argv)
 		}
 
 		// DV route panel after 10 s, or at once when DV ends (another mode, rig or LOCAL)
-		if (rx.dvedit && (t - rx.dvedit_since >= 10000 || rx.mode != X6100_MODE_DV || rig_dv() != 1)) {
-			rx.dvedit = false;
+		if (rx.dvedit && (t - rx.dvedit_since >= (rx.dvspin ? 30000u : 10000u) || rx.mode != X6100_MODE_DV || rig_dv() != 1)) {
+			rx.dvedit = rx.dvspin = false;	/* typing: 30 s (phase 4) */
 			dirty = true;
 		}
 
