@@ -1098,6 +1098,12 @@ Built, not yet tried on the radio (2026-10-25 .. 28):
     top while transmitting). Host test: 14.8 V / 1.0 A as IC-9700, 51.9 V / 1.2 A as
     IC-785x from fakerig. On the radio: where it sits on the meter, the 9700's and the
     7851's values against their own meters.
+80. The DV route always on the head (2026-12-14, libx6100_app addition 75, pin 7f742db):
+    in DV a row under the received lines, caller or not: TX GATEWAY CQ VIA PI1UTR B,
+    TX REFLECTOR REF030 C VIA PI1UTR B; amber for ECHO / INFO / UNLINK. Before, the route
+    was only seen in the route panel: a call could go out still on Echo or still linked.
+    The app shows the same line (dv_route_text, one wording for both). On the radio: the
+    row with each route, amber after an echo test.
 
 ## Next steps (suggested order)
 
