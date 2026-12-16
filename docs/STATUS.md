@@ -1161,6 +1161,9 @@ Built, not yet tried on the radio (2026-10-25 .. 28):
     widest line (DST 7804KM 264DEG FK52VD, tighter), 440 at most, the hint only where it
     fits: with LOCAL / GATEWAY CQ it ends left of the signal (host render, 6 kHz at the
     VFO); a reflector route (TX REFLECTOR REF030 C VIA ...) still widens it to 440.
+    The same card in libx6100_app (pin d11d6bb, its README item 37): core/dv_card.c
+    (dv_card_make, dv_card_due) holds the shared rules; the app shows it in the place of
+    its DV lines, 10 seconds, a tap closes it. wfba2 (b1ea1e1) shows it over its LCD.
 
 ## Next steps (suggested order)
 
