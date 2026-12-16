@@ -9815,13 +9815,14 @@ static void draw_dv_pop(x6100_lcd_t *lcd)
 	const x6100_remote_status_t *s = &g_dvst;
 	const uint32_t bg = 0x140F1E, violet = 0xB080FF, edge = 0x3A2C55;
 	const uint32_t dim = 0x8A82A0, white = 0xF0F0F0, green = 0x40E070, amber = 0xFFB020;
-	const int px = LBL_W + 4, py = SPEC_Y + 42, pw = 440;	/* the scope labels on the right stay clear */
-	const int room = pw - 24;
+	const int px = LBL_W + 4, py = SPEC_Y + 42;
+	const char *const st = s->dv_receiving ? "RX" : "HEARD", *const hint = "ANY KEY: CLOSE";
+
 	const size_t cl = strlen(s->dv_call);
 	char call[32];
 	char lines[5][96];
 	uint32_t col[5];
-	int n = 0, fit, ph, cw;
+	int n = 0, fit, ph, cw, pw, room, need;
 
 	snprintf(call, sizeof(call), "%.8s%s%.4s", s->dv_call, s->dv_note[0] != '\0' ? " /" : "", s->dv_note);
 	if (s->dv_msg[0] != '\0') {
@@ -9839,7 +9840,7 @@ static void draw_dv_pop(x6100_lcd_t *lcd)
 		col[n++] = white;
 	}
 	if (s->dv_dist_valid)
-		snprintf(lines[n], sizeof(lines[0]), "DST %.0f KM  %03d DEG  %.6s", s->dv_km, s->dv_bearing, s->dv_locator);
+		snprintf(lines[n], sizeof(lines[0]), "DST %.0fKM %03dDEG %.6s", s->dv_km, s->dv_bearing, s->dv_locator);
 	else
 		snprintf(lines[n], sizeof(lines[0]), "%.6s", s->dv_locator);
 	if (lines[n][0] != '\0')
@@ -9864,21 +9865,33 @@ static void draw_dv_pop(x6100_lcd_t *lcd)
 		n = fit > 0 ? fit : 0;
 	ph = 6 + 26 + n * 17 + 4;
 
+	// As wide as its widest line (2026-12-16: 440 fixed covered the signal at the VFO in
+	// the middle of the scope; most cards now end left of it), 440 at most: the scope
+	// labels on the right stay clear
+	upcase(call);
+	cw = x6100_lcd_text_width(call, 3);
+	need = 12 + cw + 14 + x6100_lcd_text_width(st, 2);
+	for (int i = 0; i < n; i++) {
+		upcase(lines[i]);
+		if (12 + x6100_lcd_text_width(lines[i], 2) > need)
+			need = 12 + x6100_lcd_text_width(lines[i], 2);
+	}
+	pw = need + 12 < 440 ? need + 12 : 440;
+	room = pw - 24;
+
 	x6100_lcd_fill(lcd, px, py, pw, ph, bg);
 	x6100_lcd_fill(lcd, px, py, 3, ph, violet);
 	x6100_lcd_hline(lcd, px, px + pw - 1, py, edge);
 	x6100_lcd_hline(lcd, px, px + pw - 1, py + ph - 1, edge);
 	x6100_lcd_vline(lcd, px + pw - 1, py, py + ph - 1, edge);
 
-	upcase(call);
 	x6100_lcd_text(lcd, px + 12, py + 6, 3, call, s->dv_receiving ? green : white);
-	cw = x6100_lcd_text_width(call, 3);
-	x6100_lcd_text(lcd, px + 12 + cw + 14, py + 8, 2, s->dv_receiving ? "RX" : "HEARD", s->dv_receiving ? green : dim);
-	x6100_lcd_text(lcd, px + pw - 12 - x6100_lcd_text_width("ANY KEY: CLOSE", 1), py + 8, 1, "ANY KEY: CLOSE", dim);
+	x6100_lcd_text(lcd, px + 12 + cw + 14, py + 8, 2, st, s->dv_receiving ? green : dim);
+	if (12 + cw + 14 + x6100_lcd_text_width(st, 2) + 16 + x6100_lcd_text_width(hint, 1) + 12 <= pw)
+		x6100_lcd_text(lcd, px + pw - 12 - x6100_lcd_text_width(hint, 1), py + 8, 1, hint, dim);
 	for (int i = 0; i < n; i++) {
 		size_t k = strlen(lines[i]);
 
-		upcase(lines[i]);
 		while (k > 0 && x6100_lcd_text_width(lines[i], 2) > room)
 			lines[i][--k] = '\0';
 		x6100_lcd_text(lcd, px + 12, py + 32 + i * 17, 2, lines[i], col[i]);
