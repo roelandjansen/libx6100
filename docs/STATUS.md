@@ -1164,6 +1164,10 @@ Built, not yet tried on the radio (2026-10-25 .. 28):
     The same card in libx6100_app (pin d11d6bb, its README item 37): core/dv_card.c
     (dv_card_make, dv_card_due) holds the shared rules; the app shows it in the place of
     its DV lines, 10 seconds, a tap closes it. wfba2 (b1ea1e1) shows it over its LCD.
+    Since: x6100_trx draws the core's card too (dv_card_make and dv_card_due through the
+    remote status, x6100_remote_dv_card_hold / _close; dvpop goes there), in the app's words:
+    the message without MSG, `7804 KM  264 DEG  FK52VD` without DST (the user's choice from
+    a side-by-side render). Host render through the real draw_dv_pop: unchanged otherwise.
 
 ## Next steps (suggested order)
 

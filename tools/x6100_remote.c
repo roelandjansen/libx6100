@@ -65,6 +65,12 @@ struct x6100_remote
 	struct session *s;
 
 	//
+	// The D-STAR caller card's timer (core dv_card_due) and its hold in seconds
+	//
+	dv_card_timer_t dvc_timer;
+	int dvc_hold_s;
+
+	//
 	// The rig's DATA OFF MOD (2026-11-14), TX via the dummy only: read when the rig file
 	// is there, set to LAN, the old value back at the close (lanmod_*)
 	//
@@ -653,6 +659,7 @@ int x6100_remote_open(x6100_remote_t **out, const x6100_remote_cfg_t *cfg)
 		return -ENOMEM;
 
 	r->rig_mode_num = -1;
+	r->dvc_hold_s = DV_CARD_HOLD_S;
 
 	for (int i = 0; i < C_CTLS; i++)
 		r->rig_ctl[i] = -1;
@@ -966,6 +973,8 @@ void x6100_remote_poll(x6100_remote_t *r, x6100_remote_status_t *st)
 
 	session_get_state(r->s, &rs);
 	dv_status(&rs, st);
+	st->dv_card_valid = dv_card_make(&rs, &st->dv_card);
+	st->dv_card_due = dv_card_due(&r->dvc_timer, &rs, t, r->dvc_hold_s);
 	if (rs.dv.tx_valid) {	/* to transmit with: the route panel, the book */
 		st->dv_tx_valid = true;
 		snprintf(st->dv_tx_ur, sizeof(st->dv_tx_ur), "%s", rs.dv.ur);
@@ -1355,6 +1364,16 @@ void x6100_remote_tx_stats(x6100_remote_t *r, x6100_remote_tx_stats_t *out)
 void x6100_remote_tx_gain(x6100_remote_t *r, int percent)
 {
 	tx_set_mic_gain(r->s, percent);
+}
+
+void x6100_remote_dv_card_hold(x6100_remote_t *r, int seconds)
+{
+	r->dvc_hold_s = seconds < 0 ? 0 : seconds > 120 ? 120 : seconds;
+}
+
+void x6100_remote_dv_card_close(x6100_remote_t *r)
+{
+	dv_card_close(&r->dvc_timer);
 }
 
 void x6100_remote_trace(x6100_remote_t *r, bool on)
