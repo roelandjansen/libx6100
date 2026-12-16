@@ -1264,7 +1264,7 @@ static bool g_remote_req;		/* --remote: control head for a remote Icom, receive 
    fallback. --rigs overrides both */
 #define C_RIG_DIR_OWN	"/root/x6100_rigs"
 #define C_RIG_DIR_WFS	"/opt/wfserver/share/wfview/rigs"
-static x6100_remote_cfg_t g_remote_cfg = { .rig_dir = NULL };
+static x6100_remote_cfg_t g_remote_cfg = { .rig_dir = NULL, .lanmod_path = "/etc/x6100/x6100_trx.lanmod" };	/* lanmod: the rig's own DATA OFF MOD while on LAN (2026-12-16) */
 static bool g_rig_dir_logged;	/* the directory in use, printed once */
 static x6100_remote_t *g_remote;
 static bool g_remote_up;		/* link up and the rig file loaded (main loop, from the poll) */
