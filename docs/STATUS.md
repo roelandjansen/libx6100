@@ -1157,7 +1157,10 @@ Built, not yet tried on the radio (2026-10-25 .. 28):
     check on the radio: a GPS caller (PJ4NX) with position and DST in the card.
     Radio, 2026-12-16: works: PJ4NX /705 with 12 09.630N 068 12.940W, DST 7804 KM 264 DEG
     FK52VD, the TX route, the message (the 9700's own pop-up: 7800 km). The card covers the
-    middle of the scope (the signal at the VFO) while it shows: accepted as it is.
+    middle of the scope (the signal at the VFO) while it shows; since: as wide as its
+    widest line (DST 7804KM 264DEG FK52VD, tighter), 440 at most, the hint only where it
+    fits: with LOCAL / GATEWAY CQ it ends left of the signal (host render, 6 kHz at the
+    VFO); a reflector route (TX REFLECTOR REF030 C VIA ...) still widens it to 440.
 
 ## Next steps (suggested order)
 
