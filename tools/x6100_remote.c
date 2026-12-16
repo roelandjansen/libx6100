@@ -919,9 +919,13 @@ int x6100_remote_dv_access(x6100_remote_t *r, const struct dv_access *a)
 {
 	const struct rig_def *def = session_rig_def(r->s);
 	const int64_t t = now_ms();
+	static struct radio_state rs;	/* large: not on the stack; the main loop only */
 
 	if (def == NULL || rigfile_cmd(def, "DV TX Call") == NULL || dv_num(r) < 0)
 		return -1;
+	session_get_state(r->s, &rs);
+	if (!dv_access_main_selected(&rs))	/* 07 and the frequency would go to SUB */
+		return -2;
 	r->dva = *a;
 	(void)session_send_cmd(r->s, "VFO Mode");	/* -1 where the rig file has none */
 	r->dva_at_ms = t + C_DVA_WAIT_MS;
