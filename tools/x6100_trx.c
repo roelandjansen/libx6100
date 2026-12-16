@@ -2296,6 +2296,7 @@ static struct
 
 enum { DVB_CONF, DVB_LEARNED, DVB_N };
 static struct dv_book g_dvbook[DVB_N];
+static struct dv_access_book g_dvacc;	/* access repeaters with frequency and shift, learned (core addition 79) */
 static x6100_remote_status_t g_dvst;	/* the last remote status: the DETAILS view (2026-12-14) */
 
 // The caller card (2026-12-16, as the IC-9700's own RX pop-up): a caller heard while
@@ -2323,6 +2324,14 @@ static void dv_take(const x6100_remote_status_t *s)
 		snprintf(g_dv.tx_r1, sizeof(g_dv.tx_r1), "%s", s->dv_tx_r1);
 		snprintf(g_dv.tx_r2, sizeof(g_dv.tx_r2), "%s", s->dv_tx_r2);
 		dv_book_learn(&g_dvbook[DVB_LEARNED], g_dv.tx_ur, g_dv.tx_r1, g_dv.tx_r2);
+	}
+	if (s->dv_acc_valid) {	/* the repeater the rig sits on, with its frequency and shift (addition 79) */
+		if (dv_access_add(&g_dvacc, &s->dv_acc)) {
+			char t[48];
+
+			dv_access_text(&s->dv_acc, t, sizeof(t));
+			fprintf(stderr, "\ndv: access repeater %s\n", t);
+		}
 	}
 
 	if (s->dv_heard && (s->dv_seq != g_dv.seq || s->dv_receiving))
@@ -2383,7 +2392,7 @@ static void dv_lines(char *l1, size_t n1, char *l2, size_t n2)
 // and calls of the book (the conf's first, then the learned ones, each once)
 //
 
-#define DVROW_MAX	(6 + DVB_N * DV_LISTS * DV_BOOK_N + 4)	/* + NEW LINK / RPT / CALL (phase 4), DETAILS */
+#define DVROW_MAX	(6 + DV_ACCESS_N + DVB_N * DV_LISTS * DV_BOOK_N + 4)	/* + access repeaters, NEW LINK / RPT / CALL (phase 4), DETAILS */
 
 typedef struct
 {
@@ -2392,6 +2401,7 @@ typedef struct
 	char label[32];
 	bool spin;			/* NEW LINK / RPT / CALL: the character editor (phase 4) */
 	bool info;			/* DETAILS: the caller's and our D-STAR details (2026-12-14) */
+	int acc;			/* an access repeater: g_dvacc index + 1, 0 none (addition 79) */
 } dvrow_t;
 
 static bool dvrow_has(const dvrow_t *row, int n, int kind, const char *target)
@@ -2422,6 +2432,19 @@ static int dv_rows(dvrow_t *row, int max)
 		row[n].kind = fixed[i];
 		row[n].target[0] = '\0';
 		snprintf(row[n].label, sizeof(row[n].label), "%s", dv_route_name((enum dv_route) fixed[i]));
+		n++;
+	}
+	// Access repeaters (addition 79, as the app): another one to key into, with its
+	// frequency and shift ("USE PI1ALK C  145.7375 -0.6"); not the one in R1 now
+	for (int i = 0; i < g_dvacc.n && n < max; i++) {
+		char t[48];
+
+		if (g_dv.tx_valid && strcmp(g_dvacc.e[i].rpt, g_dv.tx_r1) == 0)
+			continue;
+		dv_access_text(&g_dvacc.e[i], t, sizeof(t));
+		row[n].kind = DV_NONE;
+		row[n].acc = i + 1;
+		snprintf(row[n].label, sizeof(row[n].label), "USE %.27s", t);
 		n++;
 	}
 	for (size_t l = 0; l < sizeof(lists) / sizeof(lists[0]); l++) {
@@ -2490,7 +2513,7 @@ static int dv_row_in_use(const dvrow_t *row, int n)
 	// The kind, and the target where it has one (a call is in one row only: the rows hold
 	// no kind and target twice, the reply row first)
 	for (int i = 0; i < n; i++)
-		if (!row[i].spin && !row[i].info && row[i].kind == (int) kind
+		if (!row[i].spin && !row[i].info && row[i].acc == 0 && row[i].kind == (int) kind
 				&& (row[i].target[0] == '\0' || strcasecmp(row[i].target, target) == 0))
 			return i;
 	return -1;
@@ -2597,6 +2620,12 @@ static void dv_row_set(rx_t *rx)
 		dv_spin_start(rx, row[rx->dvedit_par].kind);
 		return;
 	}
+	if (row[rx->dvedit_par].acc > 0) {	/* an access repeater (addition 79): the rig goes there */
+		rc = x6100_remote_dv_access(g_remote, &g_dvacc.e[row[rx->dvedit_par].acc - 1]);
+		fprintf(stderr, "\ndv: %s%s\n", row[rx->dvedit_par].label, rc == 0 ? "" : ": the rig file has no DV TX Call");
+		toast(rc == 0 ? row[rx->dvedit_par].label : "NOT SENT");
+		return;
+	}
 	rc = x6100_remote_dv_route(g_remote, row[rx->dvedit_par].kind,
 		row[rx->dvedit_par].target[0] != '\0' ? row[rx->dvedit_par].target : NULL);
 	if (rc == 0)
@@ -2676,6 +2705,29 @@ static void dv_book_write(FILE *fp)
 		}
 		fprintf(fp, "\n");
 	}
+	// Access repeaters (addition 79): "dvacc PI1UTR_B:430475000:-:7600000,...", the space
+	// in the call as _ (the file's words are split at spaces)
+	if (g_dvacc.n > 0) {
+		char t[DV_ACCESS_N * 40];
+
+		dv_access_format(&g_dvacc, t, sizeof(t));
+		for (char *c = t; *c != '\0'; c++)
+			if (*c == ' ')
+				*c = '_';
+		fprintf(fp, "dvacc %s\n", t);
+	}
+}
+
+// dvacc <list> from the state file, as dv_book_write writes it
+static void dv_acc_set(const char *words)
+{
+	char t[DV_ACCESS_N * 40];
+
+	snprintf(t, sizeof(t), "%s", words != NULL ? words : "");
+	for (char *c = t; *c != '\0'; c++)
+		if (*c == '_')
+			*c = ' ';
+	dv_access_parse(&g_dvacc, t);
 }
 #endif
 
@@ -13804,6 +13856,10 @@ static bool console_line(rx_t *rx, char *line)
 				: DV_LIST_CALL;
 
 			dv_list_set(list, strtok(NULL, " \t\r\n"));
+			continue;
+		}
+		if (strcasecmp(t, "dvacc") == 0) {	/* access repeaters learned (addition 79) */
+			dv_acc_set(strtok(NULL, " \t\r\n"));
 			continue;
 		}
 #endif
