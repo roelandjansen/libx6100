@@ -71,6 +71,14 @@ struct x6100_remote
 	int dvc_hold_s;
 
 	//
+	// An access repeater picked (addition 79): the rest at dva_at_ms (0 none), nothing
+	// learned till dva_quiet_ms
+	//
+	struct dv_access dva;
+	int64_t dva_at_ms;
+	int64_t dva_quiet_ms;
+
+	//
 	// The rig's DATA OFF MOD (2026-11-14), TX via the dummy only: read when the rig file
 	// is there, set to LAN, the old value back at the close (lanmod_*)
 	//
@@ -868,6 +876,59 @@ void x6100_remote_apply(x6100_remote_t *r, const x6100_remote_rx_t *rx)
 
 static void ant_status(x6100_remote_t *r, const struct radio_state *rs, x6100_remote_status_t *st);
 
+//
+// An access repeater picked (addition 79): after the 07 the frequency, DV, the duplex and
+// offset (as a band stacking register with no tone), then R1 / R2 with the route in use
+// kept. As libx6100_app's dva_step
+//
+
+#define C_DVA_WAIT_MS	400
+#define C_DVA_QUIET_MS	6000
+
+static void dva_step(x6100_remote_t *r, const struct radio_state *rs, int64_t t)
+{
+	const struct dv_access *a = &r->dva;
+	const int num = dv_num(r);
+	struct radio_band_stack b;
+	char target[DV_FIELD + 1] = "";
+	enum dv_route now = DV_NONE;
+	struct dv_calls c;
+
+	if (r->dva_at_ms == 0 || t < r->dva_at_ms)
+		return;
+	r->dva_at_ms = 0;
+	r->dva_quiet_ms = t + C_DVA_QUIET_MS;
+	(void)session_set_freq(r->s, 0, a->freq_hz);
+	if (num >= 0)
+		(void)session_set_mode(r->s, 0, num, 0, 1);	/* the VFO may hold another mode */
+	memset(&b, 0, sizeof(b));
+	b.valid = true;
+	b.dup_valid = true;
+	b.duplex = a->duplex;
+	b.offset_hz = a->offset_hz;
+	(void)session_band_stack_apply(r->s, 0, &b);
+	if (rs->dv.tx_valid)
+		now = dv_route_of(rs->dv.ur, rs->dv.r2, target);
+	if (now == DV_NONE || dv_route_make(now, a->rpt, target[0] != '\0' ? target : NULL, &c) != 0)
+		if (dv_route_make(DV_LOCAL, a->rpt, NULL, &c) != 0)
+			return;
+	(void)session_set_dv_tx(r->s, c.ur, c.r1, c.r2);
+}
+
+int x6100_remote_dv_access(x6100_remote_t *r, const struct dv_access *a)
+{
+	const struct rig_def *def = session_rig_def(r->s);
+	const int64_t t = now_ms();
+
+	if (def == NULL || rigfile_cmd(def, "DV TX Call") == NULL || dv_num(r) < 0)
+		return -1;
+	r->dva = *a;
+	(void)session_send_cmd(r->s, "VFO Mode");	/* -1 where the rig file has none */
+	r->dva_at_ms = t + C_DVA_WAIT_MS;
+	r->dva_quiet_ms = r->dva_at_ms + C_DVA_QUIET_MS;
+	return 0;
+}
+
 void x6100_remote_poll(x6100_remote_t *r, x6100_remote_status_t *st)
 {
 	static struct radio_state rs;	/* large: not on the stack; one caller (the main loop) */
@@ -975,6 +1036,9 @@ void x6100_remote_poll(x6100_remote_t *r, x6100_remote_status_t *st)
 	dv_status(&rs, st);
 	st->dv_card_valid = dv_card_make(&rs, &st->dv_card);
 	st->dv_card_due = dv_card_due(&r->dvc_timer, &rs, t, r->dvc_hold_s);
+	dva_step(r, &rs, t);
+	if (t >= r->dva_quiet_ms)
+		st->dv_acc_valid = dv_access_from(&rs, &st->dv_acc);
 	if (rs.dv.tx_valid) {	/* to transmit with: the route panel, the book */
 		st->dv_tx_valid = true;
 		snprintf(st->dv_tx_ur, sizeof(st->dv_tx_ur), "%s", rs.dv.ur);

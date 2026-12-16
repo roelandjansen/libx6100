@@ -28,6 +28,7 @@
 
 #include "x6100_regs.h"
 
+#include "core/dv_access.h"
 #include "core/dv_card.h"
 
 typedef struct
@@ -208,6 +209,13 @@ typedef struct
 	dv_card_t dv_card;
 
 	//
+	// The access repeater the rig sits on (core dv_access_from: MAIN in DV, R1 a repeater,
+	// DUP- / DUP+ with its offset), for the head's book; not while a pick is on its way
+	//
+	bool dv_acc_valid;
+	struct dv_access dv_acc;
+
+	//
 	// The rig's antennas (2026-12-14, the APP key while remote): ant 0 ANT1 ..., -1 not
 	// known or no Antenna command; ant_rx RX-ANT of that antenna 0 / 1, -1 where the rig
 	// sends no such byte; rx_io ANT-RX I/O 0 OFF, 1 A, 2 B (IC-785x), -1 none
@@ -295,6 +303,12 @@ void x6100_remote_tx_gain(x6100_remote_t *r, int percent);
 // DV_CARD_HOLD_S), and closed by hand till the next transmission
 void x6100_remote_dv_card_hold(x6100_remote_t *r, int seconds);
 void x6100_remote_dv_card_close(x6100_remote_t *r);
+
+// An access repeater picked (core addition 79, as the app): VFO Mode (07, DR left) now,
+// then after 400 ms the frequency, DV, duplex and offset, and R1 / R2 with the route in
+// use kept (Local CQ when none); the head takes the frequency and mode over as a change
+// at the rig. -1 when the rig file has no DV TX Call
+int x6100_remote_dv_access(x6100_remote_t *r, const struct dv_access *a);
 
 // Every CI-V frame to and from the rig in hex on stderr (console civtrace; 2026-12-13)
 void x6100_remote_trace(x6100_remote_t *r, bool on);

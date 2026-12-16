@@ -1178,7 +1178,13 @@ Built, not yet tried on the radio (2026-10-25 .. 28):
     and offset (MAIN in DV, DUP- / DUP+ only); the app's route list offers them (`Use PI1ALK
     C  145.7375 -0.6`) and a pick sends 07 (DR left), then the frequency, DV, duplex and
     offset and R1 / R2 with the route in use kept. Host: test_dv, the preview. Not on the
-    radio yet; x6100_trx's route panel and wfba2 do not have it yet (the core part is shared).
+    radio yet.
+    x6100_trx too: the remote learns (dv_access_from on each poll, status dv_acc) and
+    applies (x6100_remote_dv_access: 07, 400 ms later frequency, DV, duplex / offset, R1 /
+    R2); the head keeps 12 (state `dvacc`, the space as _) and lists them in the route
+    panel after UNLINK (`USE PI1ALK C  145.7375 -0.6`, not the one in R1); the head takes
+    the new frequency and DV over as a change at the rig. Host: render of the panel, the
+    state line round trip. Not on the radio yet.
 
 ## Next steps (suggested order)
 
