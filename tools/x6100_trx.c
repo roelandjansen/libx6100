@@ -2296,6 +2296,20 @@ enum { DVB_CONF, DVB_LEARNED, DVB_N };
 static struct dv_book g_dvbook[DVB_N];
 static x6100_remote_status_t g_dvst;	/* the last remote status: the DETAILS view (2026-12-14) */
 
+// The caller card (2026-12-16, as the IC-9700's own RX pop-up): a caller heard while
+// connected, from the start of its transmission till dvpop seconds after it ends; any key
+// closes it. dvpop N in the conf or the console, 0 off
+static int g_dvpop_s = 10;
+static bool g_dvpop_on;		/* this transmission's card, not closed by a key */
+static uint64_t g_dvpop_until;
+
+// The card in view: DV on a remote rig, its time not over, no panel over it
+static bool dvpop_shown(const rx_t *rx)
+{
+	return REMOTE_ON && rx->mode == X6100_MODE_DV && g_dvpop_until != 0 && now_ms() < g_dvpop_until
+		&& !rx->dvedit && !rx->rigedit && !rx->gedit && !rx->ginfo;
+}
+
 // From the remote status, every pass
 static void dv_take(const x6100_remote_status_t *s)
 {
@@ -2316,6 +2330,14 @@ static void dv_take(const x6100_remote_status_t *s)
 	if (s->dv_heard && (s->dv_seq != g_dv.seq || strcmp(s->dv_call, g_dv.call) != 0))	/* a new caller: the log too */
 		fprintf(stderr, "\ndv: %s%s%s > %s  R1 %s%s%s\n", s->dv_call, s->dv_note[0] != '\0' ? " /" : "", s->dv_note,
 			s->dv_ur, s->dv_r1, s->dv_seen ? "" : "  (heard before the connect)", s->dv_receiving ? "  receiving" : "");
+	// The caller card: a new transmission (receive start, or a new caller read) opens it;
+	// while receiving its end moves along, dvpop seconds after the last pass
+	if (g_dvpop_s > 0 && s->dv_heard && s->dv_seen) {
+		if ((s->dv_receiving && !g_dv.receiving) || s->dv_seq != g_dv.seq)
+			g_dvpop_on = true;
+		if (g_dvpop_on && (s->dv_receiving || s->dv_seq != g_dv.seq))
+			g_dvpop_until = now_ms() + (uint64_t) g_dvpop_s * 1000u;
+	}
 	g_dv.heard = s->dv_heard;
 	g_dv.receiving = s->dv_receiving;
 	g_dv.bk = s->dv_bk;
@@ -6209,6 +6231,15 @@ static bool on_keypad(rx_t *rx, hold_t *hold, int key, int value)
 	if (key == X6100_KEY_PTT)
 		return on_ptt(rx, value);
 
+#ifdef X6100_REMOTE
+	// The caller card (2026-12-16): a key closes it and does nothing else (PTT acts)
+	if (value == 1 && dvpop_shown(rx)) {
+		g_dvpop_on = false;
+		g_dvpop_until = 0;
+		return true;
+	}
+#endif
+
 	if (!has_long(key))
 		return value == 1 ? on_key(rx, key) : false;
 
@@ -9773,6 +9804,68 @@ static void draw_dv_info(x6100_lcd_t *lcd)
 	}
 }
 
+// The caller card (2026-12-16): the call large, the message, the caller's own GPS
+// position (degrees and minutes), distance, bearing and locator, R1; in the middle of the
+// spectrum, inside it (the waterfall must not scroll it into its history). Green title
+// while receiving
+static void draw_dv_pop(x6100_lcd_t *lcd)
+{
+	const x6100_remote_status_t *s = &g_dvst;
+	const uint32_t dim = 0x8A82A0, white = 0xF0F0F0, green = 0x40E040;
+	const int pw = 440, px = LBL_W + 4 + (lcd->w - LBL_W - 4 - pw) / 2 > LBL_W + 4
+		? LBL_W + 4 + (lcd->w - LBL_W - 4 - pw) / 2 : LBL_W + 4;
+	const int py = SPEC_Y + 8, room = pw - 28;
+	const size_t cl = strlen(s->dv_call);
+	char call[32];
+	char lines[4][96];
+	uint32_t col[4];
+	int n = 0, ph, fit;
+
+	snprintf(call, sizeof(call), "%.8s%s%.4s", s->dv_call, s->dv_note[0] != '\0' ? " /" : "", s->dv_note);
+	if (s->dv_msg[0] != '\0') {
+		snprintf(lines[n], sizeof(lines[0]), "MSG %.20s", s->dv_msg);
+		col[n++] = white;
+	}
+	// The position only when it is the caller's own (PA3XYZ or PA3XYZ-7), as the core
+	if (s->dv_gps_valid && cl > 0 && strncmp(s->dv_gps_call, s->dv_call, cl) == 0
+			&& (s->dv_gps_call[cl] == '\0' || s->dv_gps_call[cl] == '-')) {
+		char lat[24], lon[24];
+
+		dv_coord(s->dv_gps_lat, true, lat, sizeof(lat));
+		dv_coord(s->dv_gps_lon, false, lon, sizeof(lon));
+		snprintf(lines[n], sizeof(lines[0]), "%s  %s", lat, lon);
+		col[n++] = white;
+	}
+	if (s->dv_dist_valid)
+		snprintf(lines[n], sizeof(lines[0]), "DST %.0f KM  %03d DEG  %.6s", s->dv_km, s->dv_bearing, s->dv_locator);
+	else
+		snprintf(lines[n], sizeof(lines[0]), "%.6s", s->dv_locator);
+	if (lines[n][0] != '\0')
+		col[n++] = white;
+	snprintf(lines[n], sizeof(lines[0]), "R1 %.8s  TO %.8s", s->dv_r1, s->dv_ur);
+	col[n++] = dim;
+
+	// As many lines as the spectrum holds (portrait: fewer)
+	fit = (SPEC_H - 16 - 30 - 28 - 6) / 17;
+	if (n > fit)
+		n = fit > 0 ? fit : 0;
+	ph = 30 + 28 + n * 17 + 6;
+
+	gen_frame(lcd, px, py, pw, ph, s->dv_receiving ? "DV RX" : "DV HEARD", "ANY KEY: CLOSE");
+	if (s->dv_receiving)
+		x6100_lcd_text(lcd, px + 14, py + 7, 2, "DV RX", green);
+	upcase(call);
+	x6100_lcd_text(lcd, px + 14, py + 30, 3, call, white);
+	for (int i = 0; i < n; i++) {
+		size_t k = strlen(lines[i]);
+
+		upcase(lines[i]);
+		while (k > 0 && x6100_lcd_text_width(lines[i], 2) > room)
+			lines[i][--k] = '\0';
+		x6100_lcd_text(lcd, px + 14, py + 58 + i * 17, 2, lines[i], col[i]);
+	}
+}
+
 static void draw_dv_panel(x6100_lcd_t *lcd, const rx_t *rx)
 {
 	if (rx->dvspin) {	/* NEW LINK / RPT / CALL: the character editor in its place (phase 4) */
@@ -12477,6 +12570,8 @@ overlays:
 		draw_rig_panel(lcd, rx);
 	if (rx->dvedit)
 		draw_dv_panel(lcd, rx);
+	if (dvpop_shown(rx))
+		draw_dv_pop(lcd);	/* the caller card (2026-12-16) */
 #endif
 
 	if (!portrait && (rx->tuning || (rx->tune_done && now_ms() - rx->tune_done < TUNE_SHOW_MS)))	/* portrait: TUNE in the bar */
@@ -13662,6 +13757,23 @@ static bool console_line(rx_t *rx, char *line)
 		}
 
 #ifdef X6100_REMOTE
+		// dvpop <seconds> (2026-12-16): how long the caller card stays after a DV
+		// transmission ends, 0-120, 0 off (default 10)
+		if (strcasecmp(t, "dvpop") == 0) {
+			const char *vs = strtok(NULL, " \t\r\n");
+			char *end = NULL;
+			long v = vs != NULL ? strtol(vs, &end, 10) : -1;
+
+			if (vs != NULL && *end == '\0' && v >= 0 && v <= 120) {
+				g_dvpop_s = (int) v;
+				if (v == 0)
+					g_dvpop_until = 0;
+			} else {
+				fprintf(stderr, "\ndvpop: <0-120> seconds (0: off; now %d)\n", g_dvpop_s);
+			}
+			continue;
+		}
+
 		// dvref / dvrpt / dvcall <word>[,<word>...] (2026-12-13): the D-STAR book, the
 		// module joined on ("REF030C", "PI1ALKB"); in the conf your own, in the state file
 		// the learned ones

@@ -1137,6 +1137,15 @@ Built, not yet tried on the radio (2026-10-25 .. 28):
     back on the way out. LAN with no line (set by hand) is left as it is. Host check: the
     record's get / put (per rig and port, replace, remove). On the radio: set the 9700 to
     MIC by hand once (the old sessions left no line), connect, quit with PWR held: MIC.
+85. D-STAR caller card on the remote head (2026-12-16), as the IC-9700's own RX pop-up: a
+    caller heard while connected (receive start, or a new caller read) gets a card in the
+    middle of the scope: the call /note large; MSG; its own GPS position (degrees and
+    minutes, core dv_coord; only when the position is the caller's, PA3XYZ or PA3XYZ-7);
+    DST km, bearing, locator; R1 and UR. Title green DV RX while receiving, then DV HEARD,
+    till dvpop seconds after the transmission ends (conf / console `dvpop N`, 0-120,
+    default 10, 0 off). Any key closes it and does nothing else; PTT still keys; an open
+    panel (route, RIG, GEN) hides it. Inside the spectrum, fewer lines in portrait. On the
+    radio: the card with PJ4NX-like GPS callers, the timing, its size in portrait.
 
 ## Next steps (suggested order)
 
