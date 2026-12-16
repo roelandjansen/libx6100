@@ -1127,6 +1127,16 @@ Built, not yet tried on the radio (2026-10-25 .. 28):
     own ANT key. Rigs without Antenna (9700, 705): APP stays the app panel. Host test:
     ANT1 -> ANT2 and I/O OFF -> A read back from fakerig (785x); 9700 has none. Check:
     7851 APP short / long, the rig following, the toast on a change at the rig.
+84. The rig's MIC back after an unclean end (2026-12-16): PWR held ended x6100_trx and the
+    IC-9700 stayed on DATA OFF MOD = LAN. The quit puts the rig's own value back only when
+    this session changed it; a session that found LAN left it, so once LAN stayed (a kill,
+    crash or power cut while connected) every later session found LAN and left it too.
+    Now the rig's own value is kept in /etc/x6100/x6100_trx.lanmod ("<host> <port>
+    <value>", one line per rig) from the moment the head sets LAN until it is back; a
+    connect that finds LAN and such a line logs "left so by an earlier session" and puts it
+    back on the way out. LAN with no line (set by hand) is left as it is. Host check: the
+    record's get / put (per rig and port, replace, remove). On the radio: set the 9700 to
+    MIC by hand once (the old sessions left no line), connect, quit with PWR held: MIC.
 
 ## Next steps (suggested order)
 

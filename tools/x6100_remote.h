@@ -45,6 +45,13 @@ typedef struct
 	// to the rig as TX audio. false: receive only, PTT refused by the session
 	//
 	bool tx_dummy;
+
+	//
+	// Where the rig's own DATA OFF MOD is kept while the head has it on LAN (2026-12-16;
+	// NULL: nowhere): a session that ends without putting it back (crash, kill, power
+	// cut) leaves a line, and the next session to the rig puts it back at its close
+	//
+	const char *lanmod_path;
 } x6100_remote_cfg_t;
 
 typedef struct

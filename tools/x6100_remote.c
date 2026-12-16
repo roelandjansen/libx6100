@@ -77,6 +77,9 @@ struct x6100_remote
 	uint8_t lan_cmd[8];		/* the command bytes, to know its answer */
 	size_t lan_cmd_n;
 	atomic_int lan_seen;		/* its value from the rig (CI-V hook), -1 none yet */
+	char lan_path[128];		/* cfg.lanmod_path, "" none */
+	char lan_host[96];		/* the rig, as the record names it */
+	uint16_t lan_port;
 
 	//
 	// What we last sent (valid after the first apply)
@@ -407,7 +410,9 @@ static void *audio_main(void *arg)
 // Input is asked for (the answer is picked out of the CI-V stream by its command bytes,
 // the core keeps no value for it), set to the rig file's LAN input when it is not
 // already, and the old value is sent again at the close. Without that command or a LAN
-// input in the rig file: set it on the rig by hand. A kill -9 leaves LAN on the rig
+// input in the rig file: set it on the rig by hand. A kill -9 leaves LAN on the rig;
+// the value to put back stays in cfg.lanmod_path till it is back (2026-12-16), so the
+// next session to that rig puts it back at its close
 //
 
 #define LANMOD_TYPE	"Data Off Mod Input"
@@ -480,6 +485,69 @@ static const char *lanmod_name(const struct rig_def *def, int reg)
 	return "?";
 }
 
+// The record of the rig's own value while the head has it on LAN (2026-12-16): one line
+// per rig, "<host> <port> <value>". lanmod_rec_get: the value for this rig, -1 none
+static int lanmod_rec_get(const x6100_remote_t *r)
+{
+	char line[160];
+	char host[96];
+	unsigned port;
+	int v, found = -1;
+	FILE *f;
+
+	if (r->lan_path[0] == '\0' || (f = fopen(r->lan_path, "r")) == NULL)
+		return -1;
+
+	while (fgets(line, sizeof(line), f) != NULL) {
+		if (sscanf(line, "%95s %u %d", host, &port, &v) == 3 && strcmp(host, r->lan_host) == 0
+				&& port == r->lan_port && v >= 0 && v <= 99)
+			found = v;
+	}
+
+	fclose(f);
+	return found;
+}
+
+// This rig's line set to value, or gone (value < 0); the other rigs' lines kept. Written
+// to a temporary file and renamed over, so a power cut leaves the old file or the new one
+static void lanmod_rec_put(const x6100_remote_t *r, int value)
+{
+	char tmp[sizeof(r->lan_path) + 8];
+	char line[160];
+	char host[96];
+	unsigned port;
+	int v;
+	FILE *in, *out;
+
+	if (r->lan_path[0] == '\0')
+		return;
+
+	snprintf(tmp, sizeof(tmp), "%s.new", r->lan_path);
+
+	if ((out = fopen(tmp, "w")) == NULL) {
+		fprintf(stderr, "\nremote: %s: %s\n", tmp, strerror(errno));
+		return;
+	}
+
+	if ((in = fopen(r->lan_path, "r")) != NULL) {
+		while (fgets(line, sizeof(line), in) != NULL) {
+			if (sscanf(line, "%95s %u %d", host, &port, &v) == 3
+					&& !(strcmp(host, r->lan_host) == 0 && port == r->lan_port))
+				fprintf(out, "%s %u %d\n", host, port, v);
+		}
+
+		fclose(in);
+	}
+
+	if (value >= 0)
+		fprintf(out, "%s %u %d\n", r->lan_host, (unsigned) r->lan_port, value);
+
+	if (fclose(out) != 0 || rename(tmp, r->lan_path) != 0) {
+		fprintf(stderr, "\nremote: %s: %s\n", r->lan_path, strerror(errno));
+		unlink(tmp);
+	}
+}
+
 // From the poll, once the rig file is there
 static void lanmod_poll(x6100_remote_t *r, int64_t t)
 {
@@ -517,12 +585,21 @@ static void lanmod_poll(x6100_remote_t *r, int64_t t)
 	if ((v = atomic_load(&r->lan_seen)) >= 0) {
 		r->lan_old = v;
 
-		if (v == r->lan_reg) {
+		const int rec = v == r->lan_reg ? lanmod_rec_get(r) : -1;
+
+		if (rec >= 0 && rec != r->lan_reg) {
+			// Left on LAN by a session of ours that did not put it back (2026-12-16)
+			r->lan_old = rec;
+			fprintf(stderr, "\nremote: DATA OFF MOD on LAN, left so by an earlier session: %s again when the head lets go\n",
+				lanmod_name(def, rec));
+			r->lan_state = LANMOD_SET;
+		} else if (r->lan_old == r->lan_reg) {
 			fprintf(stderr, "\nremote: DATA OFF MOD already LAN on the rig: left as it is\n");
 			r->lan_state = LANMOD_DONE;
 		} else if (lanmod_send(r, r->lan_reg) == 0) {
 			fprintf(stderr, "\nremote: DATA OFF MOD was %s, now LAN; %s again when the head lets go\n",
 				lanmod_name(def, v), lanmod_name(def, v));
+			lanmod_rec_put(r, v);	/* kept on disk till it is back */
 			r->lan_state = LANMOD_SET;
 		} else {
 			fprintf(stderr, "\nremote: DATA OFF MOD could not be set: set it to LAN on the rig by hand\n");
@@ -554,6 +631,7 @@ static void lanmod_restore(x6100_remote_t *r)
 
 	if (lanmod_send(r, r->lan_old) == 0) {
 		fprintf(stderr, "\nremote: DATA OFF MOD back to %s\n", def != NULL ? lanmod_name(def, r->lan_old) : "as it was");
+		lanmod_rec_put(r, -1);	/* back: the record goes */
 		usleep(300000);	/* on its way before the link goes */
 	} else {
 		fprintf(stderr, "\nremote: DATA OFF MOD could not be put back: LAN stays on the rig\n");
@@ -619,6 +697,9 @@ int x6100_remote_open(x6100_remote_t **out, const x6100_remote_cfg_t *cfg)
 	h.civ_data = lanmod_hook;	/* the rig's answer to our DATA OFF MOD ask */
 	h.ctx = r;
 	r->lan_mod = cfg->tx_dummy;
+	snprintf(r->lan_path, sizeof(r->lan_path), "%s", cfg->lanmod_path != NULL ? cfg->lanmod_path : "");
+	snprintf(r->lan_host, sizeof(r->lan_host), "%s", cfg->host);
+	r->lan_port = cfg->port;
 	atomic_init(&r->lan_seen, -1);
 
 	if ((rc = x6100_mixer_tx_setup(X6100_PCM_CARD)) < 0
