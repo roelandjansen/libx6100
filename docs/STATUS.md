@@ -1188,6 +1188,12 @@ Built, not yet tried on the radio (2026-10-25 .. 28):
     Only with MAIN selected (pin c9c02eb, dv_access_main_selected): on the IC-9700 rx[0] and
     the duplex read follow the selected band, and a pick's 07 and frequency go there; with
     SUB selected nothing is learned, and a pick says SELECT MAIN FIRST.
+    Also where rx[0] is MAIN always (Command29, the IC-9700; pin abaaebd): the duplex read
+    and 07 still follow the selected band, so SUB selected is refused there too (found by
+    the wfba2 fakerig test).
+    wfba2 too (65ff287): R1 RPT / USE row in the D-STAR window (wfba2.conf `dstar_acc`),
+    fakerig end-to-end test (learn, SUB refused, pick) and a live run on the fakerig
+    (learned PI1FAK B 430.4750 -1.6). Not on the radio yet.
 
 ## Next steps (suggested order)
 
