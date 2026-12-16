@@ -1084,6 +1084,9 @@ Built, not yet tried on the radio (2026-10-25 .. 28):
     idle, or when DV ends. Host test: Gateway CQ, Echo, Link REF030 C, Call PA3XYZ and
     Local CQ read back from fakerig. On the radio: the panel, each route on the 9700 (UR /
     R2 on its DV screen), the IN USE mark, a dvref line in the conf.
+    Fix 2026-12-16: AM/FM was not a key with a long press, so its press changed the mode
+    at once (DV -> AM) and the panel never opened, short or held. Now the mode changes on
+    release of a short press, held 0.6 s opens the panel.
 78. D-STAR character editor on the remote head, phase 4 (2026-12-13): the route panel's
     last rows NEW LINK / NEW RPT / NEW CALL. 8 places: MFK turn the character (space, A-Z,
     0-9, /), push the next place (round), MFK held sets: into the learned book (state file)

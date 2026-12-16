@@ -5844,7 +5844,8 @@ static bool has_long(int key)
 		|| key == X6100_KEY_F1 || key == X6100_KEY_F2 || key == X6100_KEY_F3 || key == X6100_KEY_F4 || key == X6100_KEY_F5 || key == X6100_KEY_DFN || key == X6100_KEY_DFL
 		|| key == X6100_KEY_GEN || key == X6100_KEY_AB
 		|| key == X6100_KEY_VM || key == X6100_KEY_AGC || key == X6100_KEY_KEY || key == X6100_KEY_MSG
-		|| key == X6100_KEY_APP || key == X6100_KEY_VOL_PUSH || key == X6100_KEY_LOCK;	/* LOCK long: screenshot */
+		|| key == X6100_KEY_APP || key == X6100_KEY_VOL_PUSH || key == X6100_KEY_LOCK	/* LOCK long: screenshot */
+		|| key == X6100_KEY_AMFM;	/* held in DV: the route panel (2026-12-16: was missing, so the press changed the mode at once and the hold never came) */
 }
 
 static bool on_long_key(rx_t *rx, int key)
