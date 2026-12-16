@@ -6232,8 +6232,8 @@ static bool on_keypad(rx_t *rx, hold_t *hold, int key, int value)
 		return on_ptt(rx, value);
 
 #ifdef X6100_REMOTE
-	// The caller card (2026-12-16): a key closes it and does nothing else (PTT acts)
-	if (value == 1 && dvpop_shown(rx)) {
+	// The caller card (2026-12-16): a key closes it and does nothing else (PTT and LOCK act)
+	if (value == 1 && key != X6100_KEY_LOCK && dvpop_shown(rx)) {	/* LOCK: lock, and its long press the screenshot */
 		g_dvpop_on = false;
 		g_dvpop_until = 0;
 		return true;
@@ -9804,22 +9804,24 @@ static void draw_dv_info(x6100_lcd_t *lcd)
 	}
 }
 
-// The caller card (2026-12-16): the call large, the message, the caller's own GPS
-// position (degrees and minutes), distance, bearing and locator, R1; in the middle of the
-// spectrum, inside it (the waterfall must not scroll it into its history). Green title
-// while receiving
+// The caller card (2026-12-16): in the place of the DV lines (under the REMOTE note and the
+// split / DUP line, left, clear of the scope labels on the right), which are not drawn
+// while it shows: the call large with RX (green) or HEARD, then the message, the caller's
+// own GPS position (degrees and minutes), distance, bearing and locator, the TX route as
+// under the DV lines (amber for ECHO / INFO / UNLINK), R1 / UR. Inside the spectrum (the
+// waterfall must not scroll it into its history): the lower lines go where it is short
 static void draw_dv_pop(x6100_lcd_t *lcd)
 {
 	const x6100_remote_status_t *s = &g_dvst;
-	const uint32_t dim = 0x8A82A0, white = 0xF0F0F0, green = 0x40E040;
-	const int pw = 440, px = LBL_W + 4 + (lcd->w - LBL_W - 4 - pw) / 2 > LBL_W + 4
-		? LBL_W + 4 + (lcd->w - LBL_W - 4 - pw) / 2 : LBL_W + 4;
-	const int py = SPEC_Y + 8, room = pw - 28;
+	const uint32_t bg = 0x140F1E, violet = 0xB080FF, edge = 0x3A2C55;
+	const uint32_t dim = 0x8A82A0, white = 0xF0F0F0, green = 0x40E070, amber = 0xFFB020;
+	const int px = LBL_W + 4, py = SPEC_Y + 42, pw = 440;	/* the scope labels on the right stay clear */
+	const int room = pw - 24;
 	const size_t cl = strlen(s->dv_call);
 	char call[32];
-	char lines[4][96];
-	uint32_t col[4];
-	int n = 0, ph, fit;
+	char lines[5][96];
+	uint32_t col[5];
+	int n = 0, fit, ph, cw;
 
 	snprintf(call, sizeof(call), "%.8s%s%.4s", s->dv_call, s->dv_note[0] != '\0' ? " /" : "", s->dv_note);
 	if (s->dv_msg[0] != '\0') {
@@ -9842,27 +9844,44 @@ static void draw_dv_pop(x6100_lcd_t *lcd)
 		snprintf(lines[n], sizeof(lines[0]), "%.6s", s->dv_locator);
 	if (lines[n][0] != '\0')
 		col[n++] = white;
+	if (g_dv.tx_valid) {
+		char tx[64];
+		const enum dv_route k = dv_route_text(g_dv.tx_ur, g_dv.tx_r1, g_dv.tx_r2, tx, sizeof(tx));
+
+		if (k != DV_NONE) {
+			snprintf(lines[n], sizeof(lines[0]), "TX %s", tx);
+			col[n++] = dv_route_is_command(k) ? amber : SCR_ACCENT;
+		}
+	}
+
+	// R1 / UR last: the first to go where the spectrum is short (the TX route matters more)
 	snprintf(lines[n], sizeof(lines[0]), "R1 %.8s  TO %.8s", s->dv_r1, s->dv_ur);
 	col[n++] = dim;
 
-	// As many lines as the spectrum holds (portrait: fewer)
-	fit = (SPEC_H - 16 - 30 - 28 - 6) / 17;
+	// The call row 26, each line 17, 6 around; as many lines as the spectrum holds
+	fit = (SPEC_H - 42 - 4 - 6 - 26) / 17;
 	if (n > fit)
 		n = fit > 0 ? fit : 0;
-	ph = 30 + 28 + n * 17 + 6;
+	ph = 6 + 26 + n * 17 + 4;
 
-	gen_frame(lcd, px, py, pw, ph, s->dv_receiving ? "DV RX" : "DV HEARD", "ANY KEY: CLOSE");
-	if (s->dv_receiving)
-		x6100_lcd_text(lcd, px + 14, py + 7, 2, "DV RX", green);
+	x6100_lcd_fill(lcd, px, py, pw, ph, bg);
+	x6100_lcd_fill(lcd, px, py, 3, ph, violet);
+	x6100_lcd_hline(lcd, px, px + pw - 1, py, edge);
+	x6100_lcd_hline(lcd, px, px + pw - 1, py + ph - 1, edge);
+	x6100_lcd_vline(lcd, px + pw - 1, py, py + ph - 1, edge);
+
 	upcase(call);
-	x6100_lcd_text(lcd, px + 14, py + 30, 3, call, white);
+	x6100_lcd_text(lcd, px + 12, py + 6, 3, call, s->dv_receiving ? green : white);
+	cw = x6100_lcd_text_width(call, 3);
+	x6100_lcd_text(lcd, px + 12 + cw + 14, py + 8, 2, s->dv_receiving ? "RX" : "HEARD", s->dv_receiving ? green : dim);
+	x6100_lcd_text(lcd, px + pw - 12 - x6100_lcd_text_width("ANY KEY: CLOSE", 1), py + 8, 1, "ANY KEY: CLOSE", dim);
 	for (int i = 0; i < n; i++) {
 		size_t k = strlen(lines[i]);
 
 		upcase(lines[i]);
 		while (k > 0 && x6100_lcd_text_width(lines[i], 2) > room)
 			lines[i][--k] = '\0';
-		x6100_lcd_text(lcd, px + 14, py + 58 + i * 17, 2, lines[i], col[i]);
+		x6100_lcd_text(lcd, px + 12, py + 32 + i * 17, 2, lines[i], col[i]);
 	}
 }
 
@@ -12310,12 +12329,20 @@ overlays:
 		x6100_lcd_text(lcd, LBL_W + 8, SPEC_Y + 24, 2, m, 0xFFB020);
 	}
 
+	bool dv_pop = false;	/* the caller card shows: it takes the DV lines' place (2026-12-16) */
+
+#ifdef X6100_REMOTE
+	dv_pop = dvpop_shown(rx);
+#endif
+
 	//
 	// D-STAR received (2026-12-13): in DV the rig's last caller under the split / DUP line
 	// (DV through a repeater has DUP on), green while receiving; each line cut to the
 	// scope's width
 	//
-	if (REMOTE_ON && rx->mode == X6100_MODE_DV && (!g_dv.heard || !g_dv.seen)) {
+	if (dv_pop) {
+		/* the card instead */
+	} else if (REMOTE_ON && rx->mode == X6100_MODE_DV && (!g_dv.heard || !g_dv.seen)) {
 		// Nothing heard since the rig was switched on (it answers FF), or only before the
 		// connect (the rig keeps its last caller, its age unknown; 2026-12-13): said where the
 		// caller will show, dim
@@ -12353,7 +12380,7 @@ overlays:
 	// TX GATEWAY CQ VIA PI1UTR B; amber for ECHO / INFO / UNLINK (commands to the repeater,
 	// no QSO: a call does not go out on them unnoticed)
 	//
-	if (REMOTE_ON && rx->mode == X6100_MODE_DV && g_dv.tx_valid) {
+	if (REMOTE_ON && rx->mode == X6100_MODE_DV && g_dv.tx_valid && !dv_pop) {	/* the card carries it while it shows */
 		char tx[64], s[72];
 		const enum dv_route k = dv_route_text(g_dv.tx_ur, g_dv.tx_r1, g_dv.tx_r2, tx, sizeof(tx));
 

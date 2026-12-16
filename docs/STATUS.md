@@ -1139,13 +1139,18 @@ Built, not yet tried on the radio (2026-10-25 .. 28):
     MIC by hand once (the old sessions left no line), connect, quit with PWR held: MIC.
 85. D-STAR caller card on the remote head (2026-12-16), as the IC-9700's own RX pop-up: a
     caller heard while connected (receive start, or a new caller read) gets a card in the
-    middle of the scope: the call /note large; MSG; its own GPS position (degrees and
+    place of the DV lines (under the REMOTE note and the split / DUP line, 440 px, clear of
+    the scope labels on the right; the DV lines and the TX route are not drawn under it):
+    the call /note large with RX (green) or HEARD; MSG; its own GPS position (degrees and
     minutes, core dv_coord; only when the position is the caller's, PA3XYZ or PA3XYZ-7);
-    DST km, bearing, locator; R1 and UR. Title green DV RX while receiving, then DV HEARD,
-    till dvpop seconds after the transmission ends (conf / console `dvpop N`, 0-120,
-    default 10, 0 off). Any key closes it and does nothing else; PTT still keys; an open
-    panel (route, RIG, GEN) hides it. Inside the spectrum, fewer lines in portrait. On the
-    radio: the card with PJ4NX-like GPS callers, the timing, its size in portrait.
+    DST km, bearing, locator; the TX route (amber for ECHO / INFO / UNLINK); R1 and UR,
+    the first to go where the spectrum is short (landscape 150: all but R1; portrait: the
+    call and MSG). Till dvpop seconds after the transmission ends (conf / console
+    `dvpop N`, 0-120, default 10, 0 off). Any key closes it and does nothing else; PTT and
+    LOCK still act (LOCK long: the screenshot); an open panel (route, RIG, GEN) hides it.
+    Radio, 2026-12-16 (first version): it lay over the DV lines, and LOCK closed it, so no
+    screenshot; both fixed. Host render (draw_dv_pop into an 800x480 canvas, PNG):
+    landscape RX / HEARD, portrait.
 
 ## Next steps (suggested order)
 
