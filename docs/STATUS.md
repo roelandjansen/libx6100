@@ -1155,6 +1155,9 @@ Built, not yet tried on the radio (2026-10-25 .. 28):
     the 9700 answered FA to 20 03 02 00 (the caller's position; fakerig took it), its own
     position (23 00) parsed fine. libx6100_app now reads 20 03 02, as 20 04 (pin d6a167a); to
     check on the radio: a GPS caller (PJ4NX) with position and DST in the card.
+    Radio, 2026-12-16: works: PJ4NX /705 with 12 09.630N 068 12.940W, DST 7804 KM 264 DEG
+    FK52VD, the TX route, the message (the 9700's own pop-up: 7800 km). The card covers the
+    middle of the scope (the signal at the VFO) while it shows: accepted as it is.
 
 ## Next steps (suggested order)
 
