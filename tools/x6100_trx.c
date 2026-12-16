@@ -1267,6 +1267,7 @@ static bool g_remote_req;		/* --remote: control head for a remote Icom, receive 
 static x6100_remote_cfg_t g_remote_cfg = { .rig_dir = NULL, .lanmod_path = "/etc/x6100/x6100_trx.lanmod" };	/* lanmod: the rig's own DATA OFF MOD while on LAN (2026-12-16) */
 static bool g_rig_dir_logged;	/* the directory in use, printed once */
 static x6100_remote_t *g_remote;
+static int g_dvpop_s = 10;	/* the caller card's seconds after a DV transmission (dvpop; 2026-12-16) */
 static bool g_remote_up;		/* link up and the rig file loaded (main loop, from the poll) */
 static bool g_txd_keyed;		/* --remote-tx-dummy: the rig keyed by us */
 static int g_remote_pwr = -1;		/* the rig's RF power setting (0-255), -1 not known: shown under the TX box */
@@ -1935,6 +1936,7 @@ static bool rig_open_poll(x6100_ctl_t *ctl, rx_t *rx, uint64_t t)
 	}
 
 	if ((rc = x6100_remote_open(&g_remote, &g_remote_cfg)) == 0) {
+		x6100_remote_dv_card_hold(g_remote, g_dvpop_s);	/* dvpop from the conf or the console */
 		g_remote_try_at = 0;
 		fprintf(stderr, "\nremote: %s UDP %u, %s\n", g_remote_cfg.host, g_remote_cfg.port,
 			g_remote_cfg.tx_dummy ? "TX via the dummy load" : "receive only");
@@ -2298,15 +2300,13 @@ static x6100_remote_status_t g_dvst;	/* the last remote status: the DETAILS view
 
 // The caller card (2026-12-16, as the IC-9700's own RX pop-up): a caller heard while
 // connected, from the start of its transmission till dvpop seconds after it ends; any key
-// closes it. dvpop N in the conf or the console, 0 off
-static int g_dvpop_s = 10;
-static bool g_dvpop_on;		/* this transmission's card, not closed by a key */
-static uint64_t g_dvpop_until;
+// closes it. dvpop N in the conf or the console, 0 off. The card and its timing are the
+// core's (dv_card_make, dv_card_due, through the remote status), as in the app and wfba2
 
 // The card in view: DV on a remote rig, its time not over, no panel over it
 static bool dvpop_shown(const rx_t *rx)
 {
-	return REMOTE_ON && rx->mode == X6100_MODE_DV && g_dvpop_until != 0 && now_ms() < g_dvpop_until
+	return REMOTE_ON && rx->mode == X6100_MODE_DV && g_dvst.dv_card_valid && g_dvst.dv_card_due
 		&& !rx->dvedit && !rx->rigedit && !rx->gedit && !rx->ginfo;
 }
 
@@ -2330,14 +2330,6 @@ static void dv_take(const x6100_remote_status_t *s)
 	if (s->dv_heard && (s->dv_seq != g_dv.seq || strcmp(s->dv_call, g_dv.call) != 0))	/* a new caller: the log too */
 		fprintf(stderr, "\ndv: %s%s%s > %s  R1 %s%s%s\n", s->dv_call, s->dv_note[0] != '\0' ? " /" : "", s->dv_note,
 			s->dv_ur, s->dv_r1, s->dv_seen ? "" : "  (heard before the connect)", s->dv_receiving ? "  receiving" : "");
-	// The caller card: a new transmission (receive start, or a new caller read) opens it;
-	// while receiving its end moves along, dvpop seconds after the last pass
-	if (g_dvpop_s > 0 && s->dv_heard && s->dv_seen) {
-		if ((s->dv_receiving && !g_dv.receiving) || s->dv_seq != g_dv.seq)
-			g_dvpop_on = true;
-		if (g_dvpop_on && (s->dv_receiving || s->dv_seq != g_dv.seq))
-			g_dvpop_until = now_ms() + (uint64_t) g_dvpop_s * 1000u;
-	}
 	g_dv.heard = s->dv_heard;
 	g_dv.receiving = s->dv_receiving;
 	g_dv.bk = s->dv_bk;
@@ -6234,8 +6226,8 @@ static bool on_keypad(rx_t *rx, hold_t *hold, int key, int value)
 #ifdef X6100_REMOTE
 	// The caller card (2026-12-16): a key closes it and does nothing else (PTT and LOCK act)
 	if (value == 1 && key != X6100_KEY_LOCK && dvpop_shown(rx)) {	/* LOCK: lock, and its long press the screenshot */
-		g_dvpop_on = false;
-		g_dvpop_until = 0;
+		x6100_remote_dv_card_close(g_remote);
+		g_dvst.dv_card_due = false;	/* gone now, not at the next poll */
 		return true;
 	}
 #endif
@@ -9812,51 +9804,41 @@ static void draw_dv_info(x6100_lcd_t *lcd)
 // waterfall must not scroll it into its history): the lower lines go where it is short
 static void draw_dv_pop(x6100_lcd_t *lcd)
 {
-	const x6100_remote_status_t *s = &g_dvst;
+	// The core's card (dv_card_make), in the app's words without MSG / DST (2026-12-16)
+	const dv_card_t *c = &g_dvst.dv_card;
 	const uint32_t bg = 0x140F1E, violet = 0xB080FF, edge = 0x3A2C55;
 	const uint32_t dim = 0x8A82A0, white = 0xF0F0F0, green = 0x40E070, amber = 0xFFB020;
 	const int px = LBL_W + 4, py = SPEC_Y + 42;
-	const char *const st = s->dv_receiving ? "RX" : "HEARD", *const hint = "ANY KEY: CLOSE";
+	const char *const st = c->receiving ? "RX" : "HEARD", *const hint = "ANY KEY: CLOSE";
 
-	const size_t cl = strlen(s->dv_call);
 	char call[32];
 	char lines[5][96];
 	uint32_t col[5];
 	int n = 0, fit, ph, cw, pw, room, need;
 
-	snprintf(call, sizeof(call), "%.8s%s%.4s", s->dv_call, s->dv_note[0] != '\0' ? " /" : "", s->dv_note);
-	if (s->dv_msg[0] != '\0') {
-		snprintf(lines[n], sizeof(lines[0]), "MSG %.20s", s->dv_msg);
+	snprintf(call, sizeof(call), "%s", c->call);
+	if (c->msg[0] != '\0') {
+		snprintf(lines[n], sizeof(lines[0]), "%s", c->msg);
 		col[n++] = white;
 	}
-	// The position only when it is the caller's own (PA3XYZ or PA3XYZ-7), as the core
-	if (s->dv_gps_valid && cl > 0 && strncmp(s->dv_gps_call, s->dv_call, cl) == 0
-			&& (s->dv_gps_call[cl] == '\0' || s->dv_gps_call[cl] == '-')) {
-		char lat[24], lon[24];
-
-		dv_coord(s->dv_gps_lat, true, lat, sizeof(lat));
-		dv_coord(s->dv_gps_lon, false, lon, sizeof(lon));
-		snprintf(lines[n], sizeof(lines[0]), "%s  %s", lat, lon);
+	if (c->pos_valid) {	/* the caller's own position only (PA3XYZ or PA3XYZ-7) */
+		snprintf(lines[n], sizeof(lines[0]), "%s  %s", c->lat, c->lon);
 		col[n++] = white;
 	}
-	if (s->dv_dist_valid)
-		snprintf(lines[n], sizeof(lines[0]), "DST %.0fKM %03dDEG %.6s", s->dv_km, s->dv_bearing, s->dv_locator);
-	else
-		snprintf(lines[n], sizeof(lines[0]), "%.6s", s->dv_locator);
-	if (lines[n][0] != '\0')
+	if (c->dist_valid) {	/* no degree sign in the font */
+		snprintf(lines[n], sizeof(lines[0]), "%.0f KM  %03d DEG  %s", c->km, c->bearing, c->locator);
 		col[n++] = white;
-	if (g_dv.tx_valid) {
-		char tx[64];
-		const enum dv_route k = dv_route_text(g_dv.tx_ur, g_dv.tx_r1, g_dv.tx_r2, tx, sizeof(tx));
-
-		if (k != DV_NONE) {
-			snprintf(lines[n], sizeof(lines[0]), "TX %s", tx);
-			col[n++] = dv_route_is_command(k) ? amber : SCR_ACCENT;
-		}
+	} else if (c->pos_valid && c->locator[0] != '\0') {
+		snprintf(lines[n], sizeof(lines[0]), "%s", c->locator);
+		col[n++] = white;
+	}
+	if (c->tx_kind != DV_NONE) {
+		snprintf(lines[n], sizeof(lines[0]), "TX %s", c->tx);
+		col[n++] = dv_route_is_command(c->tx_kind) ? amber : SCR_ACCENT;
 	}
 
 	// R1 / UR last: the first to go where the spectrum is short (the TX route matters more)
-	snprintf(lines[n], sizeof(lines[0]), "R1 %.8s  TO %.8s", s->dv_r1, s->dv_ur);
+	snprintf(lines[n], sizeof(lines[0]), "R1 %s  TO %s", c->r1, c->ur);
 	col[n++] = dim;
 
 	// The call row 26, each line 17, 6 around; as many lines as the spectrum holds
@@ -9885,8 +9867,8 @@ static void draw_dv_pop(x6100_lcd_t *lcd)
 	x6100_lcd_hline(lcd, px, px + pw - 1, py + ph - 1, edge);
 	x6100_lcd_vline(lcd, px + pw - 1, py, py + ph - 1, edge);
 
-	x6100_lcd_text(lcd, px + 12, py + 6, 3, call, s->dv_receiving ? green : white);
-	x6100_lcd_text(lcd, px + 12 + cw + 14, py + 8, 2, st, s->dv_receiving ? green : dim);
+	x6100_lcd_text(lcd, px + 12, py + 6, 3, call, c->receiving ? green : white);
+	x6100_lcd_text(lcd, px + 12 + cw + 14, py + 8, 2, st, c->receiving ? green : dim);
 	if (12 + cw + 14 + x6100_lcd_text_width(st, 2) + 16 + x6100_lcd_text_width(hint, 1) + 12 <= pw)
 		x6100_lcd_text(lcd, px + pw - 12 - x6100_lcd_text_width(hint, 1), py + 8, 1, hint, dim);
 	for (int i = 0; i < n; i++) {
@@ -13806,8 +13788,8 @@ static bool console_line(rx_t *rx, char *line)
 
 			if (vs != NULL && *end == '\0' && v >= 0 && v <= 120) {
 				g_dvpop_s = (int) v;
-				if (v == 0)
-					g_dvpop_until = 0;
+				if (g_remote != NULL)
+					x6100_remote_dv_card_hold(g_remote, g_dvpop_s);
 			} else {
 				fprintf(stderr, "\ndvpop: <0-120> seconds (0: off; now %d)\n", g_dvpop_s);
 			}

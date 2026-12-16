@@ -28,6 +28,8 @@
 
 #include "x6100_regs.h"
 
+#include "core/dv_card.h"
+
 typedef struct
 {
 	//
@@ -196,6 +198,16 @@ typedef struct
 	char dv_gps_msg[56];		/* "PA3XYZ-7: message" (call 9, ": ", message 43) */
 
 	//
+	// The caller card (2026-12-16; core dv_card, as the app and wfba2): its fields, and
+	// whether it shows now (dv_card_due on each poll: a receive start or a new caller
+	// heard while connected opens it, x6100_remote_dv_card_hold seconds after the
+	// transmission it goes; x6100_remote_dv_card_close: closed by a key)
+	//
+	bool dv_card_valid;
+	bool dv_card_due;
+	dv_card_t dv_card;
+
+	//
 	// The rig's antennas (2026-12-14, the APP key while remote): ant 0 ANT1 ..., -1 not
 	// known or no Antenna command; ant_rx RX-ANT of that antenna 0 / 1, -1 where the rig
 	// sends no such byte; rx_io ANT-RX I/O 0 OFF, 1 A, 2 B (IC-785x), -1 none
@@ -278,6 +290,11 @@ void x6100_remote_tx_stats(x6100_remote_t *r, x6100_remote_tx_stats_t *out);
 
 // The session's TX gain in % (0-400, 100 unchanged; console txdgain)
 void x6100_remote_tx_gain(x6100_remote_t *r, int percent);
+
+// The caller card: seconds it stays after a DV transmission (0-120, 0 off; dvpop, default
+// DV_CARD_HOLD_S), and closed by hand till the next transmission
+void x6100_remote_dv_card_hold(x6100_remote_t *r, int seconds);
+void x6100_remote_dv_card_close(x6100_remote_t *r);
 
 // Every CI-V frame to and from the rig in hex on stderr (console civtrace; 2026-12-13)
 void x6100_remote_trace(x6100_remote_t *r, bool on);
