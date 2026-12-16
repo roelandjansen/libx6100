@@ -1185,6 +1185,9 @@ Built, not yet tried on the radio (2026-10-25 .. 28):
     panel after UNLINK (`USE PI1ALK C  145.7375 -0.6`, not the one in R1); the head takes
     the new frequency and DV over as a change at the rig. Host: render of the panel, the
     state line round trip. Not on the radio yet.
+    Only with MAIN selected (pin c9c02eb, dv_access_main_selected): on the IC-9700 rx[0] and
+    the duplex read follow the selected band, and a pick's 07 and frequency go there; with
+    SUB selected nothing is learned, and a pick says SELECT MAIN FIRST.
 
 ## Next steps (suggested order)
 

@@ -307,7 +307,7 @@ void x6100_remote_dv_card_close(x6100_remote_t *r);
 // An access repeater picked (core addition 79, as the app): VFO Mode (07, DR left) now,
 // then after 400 ms the frequency, DV, duplex and offset, and R1 / R2 with the route in
 // use kept (Local CQ when none); the head takes the frequency and mode over as a change
-// at the rig. -1 when the rig file has no DV TX Call
+// at the rig. -1 when the rig file has no DV TX Call, -2 with SUB selected
 int x6100_remote_dv_access(x6100_remote_t *r, const struct dv_access *a);
 
 // Every CI-V frame to and from the rig in hex on stderr (console civtrace; 2026-12-13)

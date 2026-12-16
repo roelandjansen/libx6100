@@ -2622,8 +2622,9 @@ static void dv_row_set(rx_t *rx)
 	}
 	if (row[rx->dvedit_par].acc > 0) {	/* an access repeater (addition 79): the rig goes there */
 		rc = x6100_remote_dv_access(g_remote, &g_dvacc.e[row[rx->dvedit_par].acc - 1]);
-		fprintf(stderr, "\ndv: %s%s\n", row[rx->dvedit_par].label, rc == 0 ? "" : ": the rig file has no DV TX Call");
-		toast(rc == 0 ? row[rx->dvedit_par].label : "NOT SENT");
+		fprintf(stderr, "\ndv: %s%s\n", row[rx->dvedit_par].label, rc == 0 ? "" : rc == -2 ? ": SUB selected"
+			: ": the rig file has no DV TX Call");
+		toast(rc == 0 ? row[rx->dvedit_par].label : rc == -2 ? "SELECT MAIN FIRST" : "NOT SENT");
 		return;
 	}
 	rc = x6100_remote_dv_route(g_remote, row[rx->dvedit_par].kind,
