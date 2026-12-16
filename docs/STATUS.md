@@ -1171,6 +1171,15 @@ Built, not yet tried on the radio (2026-10-25 .. 28):
     Radio, 2026-12-16: the card shows without MSG / DST (fb75f76). Still to see: gone 10 s
     after the call, a key closes it, dvpop 0 off.
 
+86. D-STAR access repeaters in libx6100_app (2026-12-16, pin 947fd35, its README item 38,
+    core addition 79): R1 could only be chosen on the rig (DR mode), as the rig's repeater
+    list is not reachable over CI-V and 1F 01 alone leaves the frequency and shift as they
+    were. core/dv_access.c learns each repeater the rig sits on with its frequency, duplex
+    and offset (MAIN in DV, DUP- / DUP+ only); the app's route list offers them (`Use PI1ALK
+    C  145.7375 -0.6`) and a pick sends 07 (DR left), then the frequency, DV, duplex and
+    offset and R1 / R2 with the route in use kept. Host: test_dv, the preview. Not on the
+    radio yet; x6100_trx's route panel and wfba2 do not have it yet (the core part is shared).
+
 ## Next steps (suggested order)
 
 1. Radio checks above; the 2026-10-27 evening checklist (scope panel, fixed edges, wfview
