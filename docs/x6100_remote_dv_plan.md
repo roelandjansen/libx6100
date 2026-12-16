@@ -72,7 +72,17 @@ Expected core work: none.
 - The existing `--remote-tx-dummy` path: the head keys itself at 0.1 W into a dummy,
   its mic goes to the rig as LAN audio.
 - Check on the IC-9700 that DV takes the LAN audio (wfba2 sets DATA OFF MOD to LAN).
+  Done 2026-12-13: it does (echo test), but far quieter than SSB at the same gain: the
+  DV level is its own, remote.conf `txdgaindv=N` (console `txdgaindv N`); the 9700 wants
+  about 50 in DV, 3 in SSB.
 - PTT heartbeat and TX timeout as now.
+
+### Rig files
+
+- The DV receive reads (DV RX Call / Message / Status / GPS) are libx6100_app's additions,
+  not in wfview's rig files. x6100_trx reads libx6100_app's rigs from /root/x6100_rigs
+  (build.sh deploy and the dist put them there, 2026-12-13); with wfserver's set it hears
+  nothing (STATUS item 76).
 
 ## Testing
 
