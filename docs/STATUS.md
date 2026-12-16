@@ -1151,6 +1151,10 @@ Built, not yet tried on the radio (2026-10-25 .. 28):
     Radio, 2026-12-16 (first version): it lay over the DV lines, and LOCK closed it, so no
     screenshot; both fixed. Host render (draw_dv_pop into an 800x480 canvas, PNG):
     landscape RX / HEARD, portrait.
+    Radio, 2026-12-16: the card came without position, distance and bearing. civtrace:
+    the 9700 answered FA to 20 03 02 00 (the caller's position; fakerig took it), its own
+    position (23 00) parsed fine. libx6100_app now reads 20 03 02, as 20 04 (pin d6a167a); to
+    check on the radio: a GPS caller (PJ4NX) with position and DST in the card.
 
 ## Next steps (suggested order)
 
