@@ -55,6 +55,12 @@ typedef struct
 	// cut) leaves a line, and the next session to the rig puts it back at its close
 	//
 	const char *lanmod_path;
+
+	//
+	// The rig's audio buffer in ms (remote.conf latency=N, 2026-12-19; 0: 150, as wfview):
+	// over Wi-Fi an IC-7110 wanted 300, at 150 the audio dropped out
+	//
+	uint16_t latency_ms;
 } x6100_remote_cfg_t;
 
 typedef struct
