@@ -786,6 +786,28 @@ static uint8_t agc_receiver(x6100_remote_t *r)
 	return c != NULL && c->cmd29 && r->rx_sub == 1 ? 1 : 0;
 }
 
+// The attenuator step the ATT key sets at hz (2026-12-19, libx6100_app addition 81): 12 dB
+// where the band has it (IC-7610 / 785x / 7760 steps of 6 dB), else the band's first
+// step (IC-9700, 705: 10 / 20 dB; IC-7110: 20 dB on HF, 10 dB on V / UHF). 12 dB was sent
+// to every rig: those without it refused, ATT on did nothing there. 0 none on this band
+static int att_step(x6100_remote_t *r, uint32_t hz)
+{
+	const struct rig_def *def = session_rig_def(r->s);
+	struct rig_named l[RIG_MAX_SIMPLE];
+	size_t n;
+
+	if (def == NULL || def->n_attenuators == 0)
+		return C_ATT_DB;
+	n = rigfile_attenuators_at(def, hz, l);
+	for (size_t i = 0; i < n; i++)
+		if (l[i].num == C_ATT_DB)
+			return C_ATT_DB;
+	for (size_t i = 0; i < n; i++)
+		if (l[i].num != 0)
+			return l[i].num;
+	return 0;
+}
+
 void x6100_remote_apply(x6100_remote_t *r, const x6100_remote_rx_t *rx)
 {
 	const x6100_remote_rx_t *o = &r->sent;
@@ -833,7 +855,7 @@ void x6100_remote_apply(x6100_remote_t *r, const x6100_remote_rx_t *rx)
 	}
 
 	if (all || rx->att != o->att) {
-		session_set_value(r->s, "Attenuator Status", 0, rx->att ? C_ATT_DB : 0);
+		session_set_value(r->s, "Attenuator Status", 0, rx->att ? att_step(r, rx->freq_hz) : 0);
 		r->ctl_sent_ms[C_ATT] = t;
 	}
 
