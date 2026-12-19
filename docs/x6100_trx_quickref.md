@@ -60,7 +60,7 @@ Out-of-range frequency arguments are refused (a stray `20` is not 20 Hz).
 | Control | Short | Long |
 |---|---|---|
 | VFO knob | tune; turned fast, steps up to 1 kHz grow x2, x5, x10 by the dial speed, back to the set step as it slows or turns back (GEN row VFO SPEED, `vfofast on\|off`); past the top of the tuning range (`freqmax`) it goes round to `freqmin`, and the other way | |
-| FST | step 10 / 100 / 1000 / 5000 Hz / 10 kHz / 100 kHz; on LW / MW (any mode): 100 / 1k / 5k / 9k / 10k (channel raster) / 100k; 60 m: 10 / 100 / 1k / 5k / CH / 10k / 100k (MFK picks the 60 m channel, the VFO knob fine-tunes in 100 Hz) | 1 Hz step on / off |
+| FST | step 10 / 50 / 100 / 500 Hz / 1k / 2.5k / 5k / 6.25k / 8.333k / 10k / 12.5k / 25k / 100k, as libx6100_app and wfba2 (2026-12-19; shown as 2K5, 6K25, 8K33, 12K5; 8.333k on the 25 kHz / 3 airband grid); on LW / MW (any mode): 100 / 1k / 5k / 9k / 10k (channel raster) / 100k; 60 m: 10 / 100 / 1k / 5k / CH / 10k / 100k (MFK picks the 60 m channel, the VFO knob fine-tunes in 100 Hz) | 1 Hz step on / off |
 | VOL knob | volume (VOL long: squelch or RF gain, see right); push = mute (also while locked); on SQL push = the squelch just above the noise now (the highest S-meter reading of the last second + 2; toast SQL nn), then turn to fine-tune | VOL / SQL / RFG for the knob, as printed on the radio; back to VOL 10 s after the last turn; locked: VOL / SQL only; the VOL column (portrait: the footer) shows which, in accent |
 | MFK knob | RF gain or TX power | |
 | MFK push | RF gain 100 / TX power 5.0 W | switch RF gain <-> TX power |
