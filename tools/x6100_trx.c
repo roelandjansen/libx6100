@@ -1477,7 +1477,9 @@ static void txd_clean(int16_t *stereo, size_t frames)
 
 //
 // Rig profiles (2026-11-14): RIG_CONF lists the remote Icoms, one a line:
-//   <name> <host> <udp port> <user> <password> [txdummy] [txdgain=N] [txdgaindv=N]
+//   <name> <host> <udp port> <user> <password> [txdummy] [txdgain=N] [txdgaindv=N] [latency=MS]
+// latency=MS (2026-12-19): the rig's audio buffer, 50-2000 ms, default 150 (an IC-7110 over
+// Wi-Fi wanted 300: at 150 the audio dropped out)
 // '#' starts a comment. Mode 0600 (passwords in plain text): readable by others and
 // x6100_trx leaves the whole file unused. LOCAL (the X6100 itself) is always there,
 // first; the RIG panel (GEN held RIG_PRESS_MS) and console `rig` switch at run time,
@@ -1512,6 +1514,7 @@ typedef struct
 	bool tx_dummy;
 	int txdgain;			/* -1: as it is */
 	int txdgaindv;			/* in DV; -1: as txdgain */
+	int latency;			/* the audio buffer in ms; 0: 150 */
 	char err[48];			/* not usable: why ("" usable) */
 } rig_prof_t;
 
@@ -1555,6 +1558,8 @@ static rig_place_t g_place_rig[RIG_MAX + 1];
 static bool g_place_rig_ok[RIG_MAX + 1];
 static int g_remote_tries;			/* open attempts left while the codec is busy */
 static uint64_t g_remote_try_at;		/* next open attempt (ms), 0 = none */
+static uint64_t g_remote_wait_at;	/* ms: the rig entered, no link yet (0: linked, or not waiting) */
+#define RIG_LINK_MS	15000		/* no link to the rig by then (switched off, no LAN standby): LOCAL */
 static int g_remote_shown = -1;			/* the standing note as last set: 0 link, 1 up, 2 rig keyed, 3 no rig file */
 static int g_txd_gain_set = -1;			/* txdgain as last given to the session */
 static bool g_rig_cli_txd;			/* --remote-tx-dummy: TX via the dummy for the rig of the command line */
@@ -1699,6 +1704,8 @@ static void rig_parse(rig_prof_t *p, char *line)
 			p->tx_dummy = true;
 		} else if (strncasecmp(t, "txdgaindv=", 10) == 0 && atoi(t + 10) >= 0 && atoi(t + 10) <= 400) {
 			p->txdgaindv = atoi(t + 10);
+		} else if (strncasecmp(t, "latency=", 8) == 0 && atoi(t + 8) >= 50 && atoi(t + 8) <= 2000) {
+			p->latency = atoi(t + 8);
 		} else if (strncasecmp(t, "txdgain=", 8) == 0 && atoi(t + 8) >= 0 && atoi(t + 8) <= 400) {
 			p->txdgain = atoi(t + 8);
 		} else {
@@ -1875,6 +1882,7 @@ static void rig_enter(rx_t *rx, int i)
 	g_remote_cfg.user = p->user;
 	g_remote_cfg.pass = p->pass;
 	g_remote_cfg.tx_dummy = p->tx_dummy;
+	g_remote_cfg.latency_ms = (uint16_t) p->latency;	/* 0: 150 */
 
 	if (p->txdgain >= 0)
 		g_txd_gain = p->txdgain;
@@ -1897,6 +1905,7 @@ static void rig_enter(rx_t *rx, int i)
 	g_txd_gain_set = -1;
 	g_remote_tries = RIG_OPEN_TRIES;
 	g_remote_try_at = 1;	/* at once */
+	g_remote_wait_at = now_ms();	/* no link in RIG_LINK_MS: back to LOCAL (2026-12-19) */
 	remote_note(rx, "REMOTE LINK");
 
 	// wfserver off while we are remote: the marker with our PID tells the wfserver
@@ -6658,6 +6667,7 @@ static int g_vu_x = 500, g_vu_y = 4;	/* arc meter origin: landscape top right, p
 #define AS_DB_MAX	-10.0f
 #define AS_RANGE_DB	80.0f		/* normalised window height */
 #define AS_FLOOR_DB	10.0f		/* window bottom under the audio floor */
+#define AS_HYST_DB	7.0f		/* ... moved (in GRID_DB steps) once the floor is this far off */
 static int g_spec_y = 180;	/* RF / audio scope top: under the landscape top, lower in portrait */
 #define SPEC_Y		g_spec_y
 static int g_spec_h = 150;	/* RF / audio scope height: the scope panel WATERFALL SIZE */
@@ -10890,7 +10900,17 @@ static void draw_audio_spec(screen_t *scr, const rx_t *rx, int x0, int w)
 	uint32_t lo, hi;
 	int prev_y = -1;
 
-	g_as_bottom = (scr->aspec_valid ? scr->afloor - AS_FLOOR_DB : AS_DB_MIN) - (float) rx->aref;
+	// The window in whole grid steps, moved only when the floor is more than AS_HYST_DB off
+	// (2026-12-19: following the floor smoothly, the labels crept up and down all the
+	// time, on the remote head's audio most)
+	{
+		static float base = AS_DB_MIN;
+		const float want = scr->aspec_valid ? scr->afloor - AS_FLOOR_DB : AS_DB_MIN;
+
+		if (fabsf(want - base) > AS_HYST_DB)
+			base = roundf(want / GRID_DB) * GRID_DB;
+		g_as_bottom = base - (float) rx->aref;
+	}
 
 	x6100_lcd_fill(lcd, x0, SPEC_Y, w, SPEC_H, 0x05080C);
 
@@ -16789,7 +16809,7 @@ int main(int argc, char **argv)
 
 		// GEN panel after 10 s, status page after 30 s
 		if ((rx.gedit && t - rx.gedit_since >= 10000) || (rx.ginfo && t - rx.ginfo_since >= 30000)
-			|| (rx.rigedit && t - rx.rigedit_since >= 30000)) {
+			|| (rx.rigedit && t - rx.rigedit_since >= 10000)) {
 			rx.gedit = rx.ginfo = rx.rigedit = false;
 			dirty = true;
 		}
@@ -17077,6 +17097,17 @@ int main(int argc, char **argv)
 		changed |= rig_switch_poll(&ctl, &rx);
 		changed |= rig_open_poll(&ctl, &rx, t);
 
+		// The rig never answered (switched off, no LAN standby): back to LOCAL, so the
+		// head can be used (2026-12-19: on a rig that was off, REMOTE LINK stood and
+		// nothing answered). A rig in LAN standby links: its power-on from the RIG panel
+		if (g_rig_cur != RIG_LOCAL && g_remote != NULL && g_remote_wait_at != 0 && t - g_remote_wait_at >= RIG_LINK_MS) {
+			fprintf(stderr, "\nrig: %s did not answer in %d s\n", rig_name(g_rig_cur), RIG_LINK_MS / 1000);
+			g_remote_wait_at = 0;
+			rig_leave(&ctl, &rx);
+			rx.warn = "RIG: NO ANSWER, LOCAL";
+			changed = true;
+		}
+
 		//
 		// Remote head: what the rig changed itself (its own knob, another client) is
 		// taken over; our own changes go out with apply below
@@ -17085,6 +17116,8 @@ int main(int argc, char **argv)
 			x6100_remote_status_t rs;
 
 			x6100_remote_poll(g_remote, &rs);
+			if (rs.connected)
+				g_remote_wait_at = 0;
 			dv_take(&rs);	/* D-STAR received, for the lines under the split line */
 
 			if (rs.freq_changed) {

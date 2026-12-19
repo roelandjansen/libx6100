@@ -10,7 +10,7 @@
 # line, or the rest of one); a '#' inside a field, e.g. a password, is part of it.
 #
 # One rig a line, at most 16:
-#   <name> <host> <udp port> <user> <password> [txdummy] [txdgain=N] [txdgaindv=N]
+#   <name> <host> <udp port> <user> <password> [txdummy] [txdgain=N] [txdgaindv=N] [latency=MS]
 #
 #   name       shown on the RIG panel and used by `rig <name>` / `--remote <name>`;
 #              no spaces, at most 23 characters, not LOCAL (the X6100 itself)
@@ -26,10 +26,14 @@
 #              its LAN input at 50 %; an IC-9700 in SSB too)
 #   txdgaindv=N  the same in DV (2026-12-13), not given: as txdgain. D-STAR wants far
 #              more: an IC-9700 about 50 where SSB has 3
+#   latency=MS the rig's audio buffer, 50-2000 ms (2026-12-19), default 150. More when
+#              the audio drops out over Wi-Fi or a slow link: an IC-7110 on its Wi-Fi
+#              wanted 300
 #
 # Switch on the radio: hold GEN (status page at 0.6 s, the RIG panel at 1.5 s), MFK
 # turn chooses, push switches. Console: `rig` lists, `rig <name>` / `rig local`
-# switches. x6100_trx starts on the rig (or LOCAL) it was left on.
+# switches. x6100_trx starts on the rig (or LOCAL) it was left on. A rig that does not
+# answer within 15 s (switched off without LAN standby) gives way to LOCAL (2026-12-19).
 #
 # Placeholders below: replace them, or start from an empty file.
 
