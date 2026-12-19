@@ -3610,6 +3610,7 @@ static void tx_drop(rx_t *rx, const char *why)
 }
 
 #define STEP_CH		3000000	/* FST "CH" on 60 m: sentinel step, never used as a raster */
+static int step_next(int step);	/* FST: the next step (2026-12-19) */
 
 static void show(const rx_t *rx)
 {
@@ -5779,9 +5780,8 @@ static bool on_key(rx_t *rx, int key)
 		else if (on_60m(rx))	/* 60 m: CH steps through the channel list */
 			rx->step = rx->step == 10 ? 100 : rx->step == 100 ? 1000 : rx->step == 1000 ? 5000
 				: rx->step == 5000 ? STEP_CH : rx->step == STEP_CH ? 10000 : rx->step == 10000 ? 100000 : 10;
-		else
-			rx->step = rx->step == 10 ? 100 : rx->step == 100 ? 1000 : rx->step == 1000 ? 5000
-				: rx->step == 5000 ? 10000 : rx->step == 10000 ? 100000 : 10;
+		else	/* the app's and wfba2's steps (2026-12-19: VHF / UHF / airband missing on the remote head) */
+			rx->step = step_next(rx->step);
 		break;
 	case X6100_KEY_BAND_UP:
 	case X6100_KEY_BAND_DOWN:
@@ -6312,6 +6312,36 @@ static bool on_keypad(rx_t *rx, hold_t *hold, int key, int value)
 	}
 
 	return false;
+}
+
+// FST: the next step, as libx6100_app and wfba2 (1 Hz is FST long, 9 kHz LW / MW's own
+// list): 10 / 50 / 100 / 500 Hz / 1k / 2.5k / 5k / 6.25k / 8.333k / 10k / 12.5k / 25k /
+// 100k, then 10 Hz again. A step off the list goes to the next one above it
+static int step_next(int step)
+{
+	static const int list[] = { 10, 50, 100, 500, 1000, 2500, 5000, 6250, 8333, 10000, 12500, 25000, 100000 };
+	const int n = (int) (sizeof(list) / sizeof(list[0]));
+
+	for (int i = 0; i < n; i++) {
+		if (list[i] > step)
+			return list[i];
+	}
+	return list[0];
+}
+
+// The step as shown, four places at most: 2K5, 6K25, 8K33, 12K5, 10K, 500, CH
+static void step_text(char *s, size_t n, int step, bool lower)
+{
+	if (step == STEP_CH)
+		snprintf(s, n, "CH");
+	else if (step >= 1000 && step % 1000 == 0)
+		snprintf(s, n, lower ? "%dk" : "%dK", step / 1000);
+	else if (step == 8333)
+		snprintf(s, n, lower ? "8k33" : "8K33");
+	else if (step > 1000)
+		snprintf(s, n, lower ? "%dk%d" : "%dK%d", step / 1000, step % 1000 % 100 == 0 ? step % 1000 / 100 : step % 1000 / 10);
+	else
+		snprintf(s, n, "%d", step);
 }
 
 //
@@ -11657,12 +11687,7 @@ static void draw_portrait(screen_t *scr, const rx_t *rx)
 	{
 		char st[16];
 
-		if (rx->step == STEP_CH)
-			snprintf(st, sizeof(st), "CH");
-		else if (rx->step >= 1000 && rx->step % 1000 == 0)
-			snprintf(st, sizeof(st), "%dK", rx->step / 1000);
-		else
-			snprintf(st, sizeof(st), "%d", rx->step);
+		step_text(st, sizeof(st), rx->step, false);	/* 2K5, 6K25, 8K33, 12K5 (2026-12-19) */
 
 		// Fixed widths (the font is monospaced), so a new mode or step does not move the
 		// line: centred on a width that stays the same (2026-11-05)
@@ -11950,12 +11975,12 @@ static void draw_screen(screen_t *scr, const rx_t *rx, bool new_line)
 	//
 	// Info line in fixed columns, so changing values never shift the other fields
 	//
-	if (rx->step == STEP_CH)
-		snprintf(s, sizeof(s), "STEP   CH");
-	else if (rx->step >= 1000 && rx->step % 1000 == 0)
-		snprintf(s, sizeof(s), "STEP %3dk", rx->step / 1000);	/* 1k .. 10k in four places */
-	else
-		snprintf(s, sizeof(s), "STEP %4d", rx->step);
+	{
+		char st[8];
+
+		step_text(st, sizeof(st), rx->step, true);	/* four places: 100, 2k5, 6k25, 10k */
+		snprintf(s, sizeof(s), "STEP %4s", st);
+	}
 	x6100_lcd_text(lcd, INFO_COL_STEP, INFO_Y, 2, s, SCR_DIM);
 	// The VOL column shows what the VOL knob turns now (VOL long: SQL / RFG, accent)
 	if (g_vol_fn == 1)
@@ -13216,12 +13241,12 @@ static bool console_line(rx_t *rx, char *line)
 
 			st = strcasecmp(t, "ch") == 0 ? STEP_CH : st;
 
-			if (st == 1 || st == 10 || st == 100 || st == 1000 || st == 5000 || st == 6250 || st == 8333
+			if (st == 1 || st == 10 || st == 50 || st == 100 || st == 500 || st == 1000 || st == 2500 || st == 5000 || st == 6250 || st == 8333 || st == 12500 || st == 25000
 				|| st == 9000 || st == 10000 || st == 100000 || st == STEP_CH) {
 				rx->step = st;
 				changed = true;
 			} else {
-				fprintf(stderr, "\nstep must be 1, 10, 100, 1000, 5000, 6250, 8333, 9000, 10000, 100000 "
+				fprintf(stderr, "\nstep must be 1, 10, 50, 100, 500, 1000, 2500, 5000, 6250, 8333, 9000, 10000, 12500, 25000, 100000 "
 					"(airband 8333 on the 25 kHz / 3 grid; 9000 on LW / MW)\n");
 			}
 
