@@ -17125,7 +17125,8 @@ int main(int argc, char **argv)
 		// The rig never answered (switched off, no LAN standby): back to LOCAL, so the
 		// head can be used (2026-12-19: on a rig that was off, REMOTE LINK stood and
 		// nothing answered). A rig in LAN standby links: its power-on from the RIG panel
-		if (g_rig_cur != RIG_LOCAL && g_remote != NULL && g_remote_wait_at != 0 && t - g_remote_wait_at >= RIG_LINK_MS) {
+		if (g_rig_cur != RIG_LOCAL && g_remote != NULL && g_remote_wait_at != 0 && t > g_remote_wait_at
+			&& t - g_remote_wait_at >= RIG_LINK_MS) {	/* t: before the switch set it (2026-12-19: wrapped, gave up at once) */
 			fprintf(stderr, "\nrig: %s did not answer in %d s\n", rig_name(g_rig_cur), RIG_LINK_MS / 1000);
 			g_remote_wait_at = 0;
 			rig_leave(&ctl, &rx);
