@@ -1195,6 +1195,13 @@ Built, not yet tried on the radio (2026-10-25 .. 28):
     fakerig end-to-end test (learn, SUB refused, pick) and a live run on the fakerig
     (learned PI1FAK B 430.4750 -1.6). Not on the radio yet.
 
+87. Remote ATT step per band (2026-12-19, libx6100_app pin 7a04734, its addition 81): ATT
+    on sent 12 dB to every rig; only the 6 dB step rigs (IC-7610, 785x, 7760) have it, the
+    IC-9700, 705 and 7110 refused and ATT did nothing there. Now 12 dB where the band has
+    it, else the band's first step from the rig file (9700 10 dB; 7110 20 dB on HF, 10 dB
+    on V / UHF; 705 none above 4 m). Host test (one-off run): 9700 ATT 10, 785x ATT 12.
+    Check: ATT on the 9700 / 7110 from the head.
+
 ## Next steps (suggested order)
 
 1. Radio checks above; the 2026-10-27 evening checklist (scope panel, fixed edges, wfview
