@@ -1077,6 +1077,7 @@ void x6100_remote_poll(x6100_remote_t *r, x6100_remote_status_t *st)
 	st->rig_id_valid = rs.meter[RADIO_METER_ID].valid;
 	st->rig_id = rs.meter[RADIO_METER_ID].cal;
 	ant_status(r, &rs, st);
+	st->rx_busy = rig_rx_busy(&rs);	/* the RX lamp, as the app and wfba2 */
 
 	// The core asks the ID at the broadcast address 00 until it knows the rig; the 7851
 	// at times does not answer that while its CI-V stream does flow (2026-11-12: 138

@@ -1276,6 +1276,7 @@ static double g_rig_id = -1.0;
 static int g_rig_ant = -1;		/* the rig's antenna 0 ANT1 ..., RX-ANT 0 / 1, ANT-RX I/O 0-2; -1 not known or none (2026-12-14) */
 static int g_rig_ant_rx = -1;
 static int g_rig_rx_io = -1;
+static bool g_rig_busy = true;		/* the rig's RX lamp: a squelch open (2026-12-20, rig_rx_busy) */
 static bool g_txd_mute = true;		/* --remote-tx-dummy: speaker muted while keyed (console txdmute / notxdmute) */
 static double g_txd_cap_sq;		/* --remote-tx-dummy keyed: capture sum of squares (left) ... */
 static uint32_t g_txd_cap_n;		/* ... and frames, since the last log line */
@@ -1850,6 +1851,7 @@ static void rig_leave(x6100_ctl_t *ctl, rx_t *rx)
 	g_remote_pwr = -1;
 	g_rig_vd = g_rig_id = -1.0;	/* LOCAL: no rig supply on the meter */
 	g_rig_ant = g_rig_ant_rx = g_rig_rx_io = -1;
+	g_rig_busy = true;
 	g_remote_fil_hz = 0;	/* the head's own filter widths until the rig says */
 	g_remote_tuning = false;
 	g_rig_power = -1;	/* nothing switched on this rig yet */
@@ -1896,6 +1898,7 @@ static void rig_enter(rx_t *rx, int i)
 	g_remote_pwr = -1;
 	g_rig_vd = g_rig_id = -1.0;	/* a rig opened: its supply not known yet */
 	g_rig_ant = g_rig_ant_rx = g_rig_rx_io = -1;
+	g_rig_busy = true;
 	g_remote_fil_hz = 0;	/* the head's own filter widths until the rig says */
 	g_remote_tuning = false;
 	g_rig_power = g_rig_off[i] ? 0 : -1;	/* switched off by us: off (its LAN still answers in standby) */
@@ -11238,6 +11241,21 @@ static void draw_oob(x6100_lcd_t *lcd, const rx_t *rx)
 }
 
 //
+// The RX lamp (2026-12-20, as RS-BA1, wfba2 and the app): green while the squelch is open,
+// white while it is shut. Local: our own squelch (always open with SQL 0); remote: the rig's
+// (rig_rx_busy: green as before where its rig file has no squelch status)
+//
+
+static bool rx_busy(void)
+{
+#ifdef X6100_REMOTE
+	if (REMOTE_ON)
+		return g_rig_busy;
+#endif
+	return g_sql_open;
+}
+
+//
 // The rig's antenna as text (2026-12-14): ANT2, ANT2 RX, ANT1 IO-A / IO-B; on the meter
 // and in the toast on a change
 //
@@ -11599,12 +11617,12 @@ static void draw_portrait(screen_t *scr, const rx_t *rx)
 
 	//
 	// Status line: the full width red while transmitting (TUNE while the tuner searches),
-	// RX in green otherwise; band, VFO; battery on the right
+	// RX green while the squelch is open, white while shut (rx_busy); band, VFO; battery right
 	//
 	if (on)
 		x6100_lcd_fill(lcd, 0, 0, W, P_BAR_H, red);
 
-	x6100_lcd_text(lcd, 12, 6, 3, rx->tuning ? "TUNE" : scr->tx ? "TX" : "RX", on ? 0xFFFFFF : 0x3CC83C);
+	x6100_lcd_text(lcd, 12, 6, 3, rx->tuning ? "TUNE" : scr->tx ? "TX" : "RX", on || !rx_busy() ? 0xFFFFFF : 0x3CC83C);
 	snprintf(s, sizeof(s), "%s  %s", disp_band(rx, scr, "GEN"),
 		rx->mem_mode ? "M" : vfo_label(rx));
 	x6100_lcd_text(lcd, 110, 10, 2, s, on ? 0xFFFFFF : SCR_DIM);
@@ -17253,6 +17271,12 @@ int main(int argc, char **argv)
 			// The rig's supply on the meter (2026-12-14): -1 not known
 			g_rig_vd = rs.rig_vd_valid ? rs.rig_vd : -1.0;
 			g_rig_id = rs.rig_id_valid ? rs.rig_id : -1.0;
+
+			// The RX lamp: green while a squelch of the rig is open (2026-12-20)
+			if (rs.rx_busy != g_rig_busy) {
+				g_rig_busy = rs.rx_busy;
+				dirty = true;
+			}
 
 			// The rig's antenna on the meter (2026-12-14); a toast on a change from a
 			// known one, the APP key's or the rig's own ANT key's

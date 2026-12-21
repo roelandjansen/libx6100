@@ -170,6 +170,17 @@ static bool ant_is(const x6100_remote_status_t *st)
 	return st->ant == G_WANT_ANT && st->rx_io == G_WANT_IO;
 }
 
+// The RX lamp (2026-12-20): the rig's squelch open, then shut
+static bool busy(const x6100_remote_status_t *st)
+{
+	return st->rx_busy;
+}
+
+static bool idle(const x6100_remote_status_t *st)
+{
+	return !st->rx_busy;
+}
+
 int main(int argc, char **argv)
 {
 	x6100_remote_cfg_t cfg = { .host = "127.0.0.1", .port = 50001, .user = "u", .pass = "p", .tx_dummy = false };
@@ -215,6 +226,13 @@ int main(int argc, char **argv)
 		CHECK(x6100_remote_ant_rx_next(r) == 0);
 		CHECK(run(r, &rx, 8000, &st, ant_is));
 		fprintf(stderr, "ant: ANT%d  rx-ant %d  rx-io %d\n", st.ant + 1, st.ant_rx, st.rx_io);
+
+		// The RX lamp (2026-12-20): MAIN's squelch (15 01) shut on the fakerig, then open
+		CHECK(run(r, &rx, 8000, &st, idle));
+		say(argv[3], "sql main open");
+		CHECK(run(r, &rx, 8000, &st, busy));
+		say(argv[3], "sql main shut");
+		CHECK(run(r, &rx, 8000, &st, idle));
 	} else {
 		CHECK(!x6100_remote_has_ant(r));	/* IC-9700: no Antenna command */
 		CHECK(x6100_remote_ant_next(r) == -1);

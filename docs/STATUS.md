@@ -1202,6 +1202,14 @@ Built, not yet tried on the radio (2026-10-25 .. 28):
     on V / UHF; 705 none above 4 m). Host test (one-off run): 9700 ATT 10, 785x ATT 12.
     Check: ATT on the 9700 / 7110 from the head.
 
+88. RX lamp (2026-12-20, libx6100_app addition 82, as RS-BA1, wfba2 and the app): the RX in
+    the status line green while the squelch is open, white while it is shut (was always
+    green). Local: our own squelch (g_sql_open; SQL 0 always open, so green). Remote: the
+    rig's squelch status (15 01 / 15 05, read by the core; x6100_remote_status_t rx_busy
+    from rig_rx_busy); a rig file with neither: green as before. Host test: MAIN's
+    squelch shut, open, shut on the fakerig (785x). Check: remote, RX green on a signal
+    over the rig's squelch; local with SQL above 0.
+
 ## Next steps (suggested order)
 
 1. Radio checks above; the 2026-10-27 evening checklist (scope panel, fixed edges, wfview

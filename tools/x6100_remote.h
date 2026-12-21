@@ -229,6 +229,12 @@ typedef struct
 	int ant;
 	int ant_rx;
 	int rx_io;
+
+	//
+	// The RX lamp (2026-12-20, libx6100_app addition 82, rig_rx_busy): a squelch of the rig
+	// open, or no squelch status known (busy while receiving, as before)
+	//
+	bool rx_busy;
 } x6100_remote_status_t;
 
 typedef struct x6100_remote x6100_remote_t;
