@@ -1168,7 +1168,7 @@ Built, not yet tried on the radio (2026-10-25 .. 28):
     remote status, x6100_remote_dv_card_hold / _close; dvpop goes there), in the app's words:
     the message without MSG, `7804 KM  264 DEG  FK52VD` without DST (the user's choice from
     a side-by-side render). Host render through the real draw_dv_pop: unchanged otherwise.
-    Radio, 2026-12-16: the card shows without MSG / DST (fb75f76). Still to see: gone 10 s
+    Radio, 2026-12-16: the card shows without MSG / DST (134a485). Still to see: gone 10 s
     after the call, a key closes it, dvpop 0 off.
 
 86. D-STAR access repeaters in libx6100_app (2026-12-16, pin 947fd35, its README item 38,
