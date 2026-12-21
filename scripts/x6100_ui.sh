@@ -55,6 +55,31 @@ readonly C_TRX_LOG="/tmp/x6100_trx.log"
 readonly C_TRX_DOWN="/tmp/x6100_trx.poweroff"	# there: S96x6100_trx / trx start bring no GUI back
 
 #
+# A name of ours in /tmp made safe to write as root (security review 2026-12-21): gone when
+# it is a symlink, not a regular file, or not root's (another process put it there first);
+# a file of ours stays, so the log keeps its earlier runs
+#
+
+tmp_claim() {
+	if [ -L "$1" ]; then
+		rm -f -- "$1"
+	elif [ -e "$1" ]; then
+		if [ ! -f "$1" ] || [ "$(ls -ln -- "$1" | awk '{ print $3 }')" != "0" ]; then
+			rm -f -- "$1"
+		fi
+	fi
+}
+
+#
+# An empty marker file of ours in /tmp: claimed, then made without writing through anything
+#
+
+tmp_mark() {
+	tmp_claim "$1"
+	(set -C; : > "$1") 2> /dev/null || true	# there already as ours: fine
+}
+
+#
 # Print the PIDs of shell processes running the respawn loop
 #
 
@@ -263,7 +288,7 @@ trx_stop() {
 		return 0
 	fi
 
-	: > "${C_TRX_DOWN}"
+	tmp_mark "${C_TRX_DOWN}"
 	killall x6100_trx 2>/dev/null || true	# gone meanwhile: fine
 
 	while pidof x6100_trx >/dev/null 2>&1 && [ "${L_N}" -lt 10 ]; do
@@ -301,6 +326,7 @@ trx_start() {
 	fi
 
 	rm -f "${C_TRX_DOWN}"
+	tmp_claim "${C_TRX_LOG}"
 	setsid sh -c "\"${C_TRX}\" >> \"${C_TRX_LOG}\" 2>&1 < /dev/null; [ -e \"${C_TRX_DOWN}\" ] || \"$(readlink -f "$0")\" start > /dev/null 2>&1" \
 		< /dev/null > /dev/null 2>&1 &
 	printf '%s\n' "x6100_trx: started (log ${C_TRX_LOG})"

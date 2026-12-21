@@ -1210,6 +1210,24 @@ Built, not yet tried on the radio (2026-10-25 .. 28):
     squelch shut, open, shut on the fakerig (785x). Check: remote, RX green on a signal
     over the rig's squelch; local with SQL above 0.
 
+89. Security review 2026-12-21, the libx6100 items:
+    - A 4-byte CI-V frame from the rig read past the buffer (libx6100_app core,
+      parse_frame: len - 5 wrapped); pin 5cb15c7 has the fix and a test for it (it
+      crashed under AddressSanitizer before).
+    - `--remote <host> <port> <user> -`: the password from X6100_REMOTE_PASSWORD, else one
+      line on stdin; an argument shows in ps. `--remote <name>` (remote.conf) needs neither.
+    - The fixed names in /tmp stay (wfserver's CI-V port is /tmp/x6100-civ, the scripts
+      and the command pipe use theirs), but nothing another process put there first is
+      used or written through: the command pipe is made afresh, opened without following a
+      symlink and checked to be a FIFO of ours with mode 0600 (a FIFO made beforehand by
+      someone else was taken and could send console commands); the TX recording, the
+      remote and power-off markers and screenshots are created exclusively (tmp_fopen);
+      the scripts drop a symlink, a non-regular file or one not root's before writing the
+      log or a marker (tmp_claim / tmp_mark); the I2C sniffer's log is not opened through
+      a symlink. Checked on the host with a planted symlink and FIFO.
+    Check on the radio: boot, `printf 'status\n' > /tmp/x6100_trx.cmd`, power off from
+    the GEN row (no GUI after it), wfserver on /tmp/x6100-civ.
+
 ## Next steps (suggested order)
 
 1. Radio checks above; the 2026-10-27 evening checklist (scope panel, fixed edges, wfview

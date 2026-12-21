@@ -832,6 +832,27 @@ static uint64_t now_ms(void)
 	return (uint64_t) ts.tv_sec * 1000 + (uint64_t) ts.tv_nsec / 1000000;
 }
 
+//
+// A file of ours in /tmp, written afresh (security review 2026-12-21): what is there under
+// the name goes first, then the file is created exclusively and no symlink followed. A
+// name another process put there (a symlink to a system file, a file it can read) is never
+// written through; one that comes back between the two steps makes the open fail
+//
+
+static FILE *tmp_fopen(const char *path)
+{
+	int fd;
+	FILE *f;
+
+	unlink(path);
+	fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0644);
+	if (fd < 0)
+		return NULL;
+	if ((f = fdopen(fd, "wb")) == NULL)
+		close(fd);
+	return f;
+}
+
 // Short confirmation over the scope for TOAST_MS (VFO A / B, A=B)
 #define TOAST_MS	1500
 
@@ -1351,7 +1372,7 @@ static void txd_rec_feed(const int16_t *stereo, size_t frames)
 		g_txd_rec_req = false;
 		g_txd_rec_n = 0;
 
-		if ((g_txd_rec = fopen(TXD_REC_PATH, "wb")) == NULL) {
+		if ((g_txd_rec = tmp_fopen(TXD_REC_PATH)) == NULL) {
 			fprintf(stderr, "\nremote TX: %s: %s\n", TXD_REC_PATH, strerror(errno));
 			return;
 		}
@@ -1913,7 +1934,7 @@ static void rig_enter(rx_t *rx, int i)
 
 	// wfserver off while we are remote: the marker with our PID tells the wfserver
 	// watcher (x6100_ui.sh) to stop it and to start it again once we are gone
-	FILE *mk = fopen(REMOTE_MARK, "w");
+	FILE *mk = tmp_fopen(REMOTE_MARK);
 
 	if (mk != NULL) {
 		fprintf(mk, "%ld\n", (long) getpid());
@@ -11515,7 +11536,7 @@ static bool png_write(const x6100_lcd_t *lcd, const char *path)
 	FILE *fp;
 	bool ok;
 
-	if (z == NULL || r == NULL || (fp = fopen(path, "wb")) == NULL) {
+	if (z == NULL || r == NULL || (fp = tmp_fopen(path)) == NULL) {
 		free(z);
 		free(r);
 		return false;
@@ -12892,7 +12913,9 @@ static void help_options(FILE *fp, const char *argv0)
 		"                    (RIG panel) or console rig <name> / rig local / rig\n"
 		"  --remote <host> <udp port> <user> <password>\n"
 		"                    control head for a remote Icom (its LAN port or wfserver), a rig of\n"
-		"                    its own for a test (CMDLINE, not saved); receive only unless:\n"
+		"                    its own for a test (CMDLINE, not saved); password - reads it from\n"
+		"                    X6100_REMOTE_PASSWORD or stdin (an argument shows in ps);\n"
+		"                    receive only unless:\n"
 		"  --remote-tx-dummy with --remote: TX on the rig with the X6100 mic (txdummy in remote.conf).\n"
 		"                    The X6100 keys itself at 0.1 W: A DUMMY LOAD ON ITS ANTENNA PORT\n"
 		"  --rigs <dir>      .rig files for --remote (default /root/x6100_rigs, else\n"
@@ -16273,8 +16296,28 @@ int main(int argc, char **argv)
 				p->txdgaindv = -1;
 				snprintf(p->name, sizeof(p->name), "CMDLINE");
 
+				// Password "-" (security review 2026-12-21: an argument shows in ps): from
+				// X6100_REMOTE_PASSWORD, else one line on stdin; --remote <name> takes it
+				// from remote.conf (mode 600) and needs neither
+				char pw[sizeof(p->pass) + 2];
+				const char *pass = argv[i + 4];
+
+				if (strcmp(pass, "-") == 0) {
+					const char *env = getenv("X6100_REMOTE_PASSWORD");
+
+					if (env != NULL) {
+						pass = env;
+					} else if (fgets(pw, sizeof(pw), stdin) != NULL) {
+						pw[strcspn(pw, "\r\n")] = '\0';
+						pass = pw;
+					} else {
+						fprintf(stderr, "--remote: no password (X6100_REMOTE_PASSWORD or a line on stdin)\n");
+						return 1;
+					}
+				}
+
 				if (!rig_copy(p->host, sizeof(p->host), argv[i + 1]) || !rig_copy(p->user, sizeof(p->user), argv[i + 3])
-					|| !rig_copy(p->pass, sizeof(p->pass), argv[i + 4])) {
+					|| !rig_copy(p->pass, sizeof(p->pass), pass)) {
 					fprintf(stderr, "--remote: host, user or password too long\n");
 					return 1;
 				}
@@ -16385,8 +16428,17 @@ int main(int argc, char **argv)
 
 	struct stat fst;
 
-	if ((mkfifo(CMD_FIFO, 0600) == 0 || errno == EEXIST) && stat(CMD_FIFO, &fst) == 0 && S_ISFIFO(fst.st_mode))
-		pfd[npfd].fd = open(CMD_FIFO, O_RDWR | O_NONBLOCK | O_CLOEXEC);
+	// Made afresh, ours only (security review 2026-12-21): a FIFO another process put there
+	// first was taken as it was, so it could send console commands; now whatever is there
+	// goes, ours is made, opened without following a symlink and checked to be a FIFO we own
+	unlink(CMD_FIFO);
+	if (mkfifo(CMD_FIFO, 0600) == 0)
+		pfd[npfd].fd = open(CMD_FIFO, O_RDWR | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW);
+	if (pfd[npfd].fd >= 0 && (fstat(pfd[npfd].fd, &fst) != 0 || !S_ISFIFO(fst.st_mode) ||
+			fst.st_uid != geteuid() || (fst.st_mode & 0077) != 0)) {
+		close(pfd[npfd].fd);
+		pfd[npfd].fd = -1;
+	}
 
 	if (pfd[npfd].fd < 0)
 		fprintf(stderr, "warning: no command pipe %s\n", CMD_FIFO);
@@ -17882,7 +17934,7 @@ int main(int argc, char **argv)
 	// saved and TX dropped above). The kernel's poweroff switches the PMIC off.
 	//
 	if (g_poweroff) {
-		FILE *mk = fopen("/tmp/x6100_trx.poweroff", "w");	/* the boot wrapper: no GUI */
+		FILE *mk = tmp_fopen("/tmp/x6100_trx.poweroff");	/* the boot wrapper: no GUI */
 
 		if (mk != NULL)
 			fclose(mk);

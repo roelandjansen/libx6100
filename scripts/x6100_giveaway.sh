@@ -38,6 +38,31 @@ readonly C_SYSTEM="/etc/NetworkManager/system-connections/* /var/lib/bluetooth/*
 readonly C_HOSTKEYS="/etc/ssh/ssh_host_* /etc/dropbear/dropbear_*_host_key"
 readonly C_LOGS="/mnt/app_logs/*"
 
+#
+# A name of ours in /tmp made safe to write as root (security review 2026-12-21): gone when
+# it is a symlink, not a regular file, or not root's (another process put it there first);
+# a file of ours stays, so the log keeps its earlier runs
+#
+
+tmp_claim() {
+	if [ -L "$1" ]; then
+		rm -f -- "$1"
+	elif [ -e "$1" ]; then
+		if [ ! -f "$1" ] || [ "$(ls -ln -- "$1" | awk '{ print $3 }')" != "0" ]; then
+			rm -f -- "$1"
+		fi
+	fi
+}
+
+#
+# An empty marker file of ours in /tmp: claimed, then made without writing through anything
+#
+
+tmp_mark() {
+	tmp_claim "$1"
+	(set -C; : > "$1") 2> /dev/null || true	# there already as ours: fine
+}
+
 G_LIST=0
 G_YES=0
 G_KEYS=0
@@ -101,7 +126,7 @@ trx_stop() {
 	fi
 
 	printf '%s\n' 'stopping x6100_trx (it saves its state on exit, so before the removal)'
-	: > /tmp/x6100_trx.poweroff	# the boot wrapper (S96x6100_trx): no GUI after it
+	tmp_mark /tmp/x6100_trx.poweroff	# the boot wrapper (S96x6100_trx): no GUI after it
 	killall x6100_trx 2> /dev/null || true
 
 	while pidof x6100_trx > /dev/null 2>&1; do

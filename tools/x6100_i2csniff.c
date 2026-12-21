@@ -74,7 +74,7 @@ __attribute__((constructor)) static void sniff_init(void)
 	real_write = dlsym(RTLD_NEXT, "write");
 	real_ioctl = dlsym(RTLD_NEXT, "ioctl");
 	g_t0 = now_ms();
-	g_log = real_open(path ? path : "/tmp/x6100_i2c.log", O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
+	g_log = real_open(path ? path : "/tmp/x6100_i2c.log", O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC | O_NOFOLLOW, 0644);	/* no planted symlink (security review 2026-12-21) */
 }
 
 static void log_line(const char *fmt, ...)

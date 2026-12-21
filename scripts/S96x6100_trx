@@ -25,6 +25,31 @@ readonly C_TRACE="/usr/sbin/x6100-starttrace"
 readonly C_DOWN="/tmp/x6100_trx.poweroff"	# there: x6100_trx ended for power off or stop, no GUI
 
 #
+# A name of ours in /tmp made safe to write as root (security review 2026-12-21): gone when
+# it is a symlink, not a regular file, or not root's (another process put it there first);
+# a file of ours stays, so the log keeps its earlier runs
+#
+
+tmp_claim() {
+	if [ -L "$1" ]; then
+		rm -f -- "$1"
+	elif [ -e "$1" ]; then
+		if [ ! -f "$1" ] || [ "$(ls -ln -- "$1" | awk '{ print $3 }')" != "0" ]; then
+			rm -f -- "$1"
+		fi
+	fi
+}
+
+#
+# An empty marker file of ours in /tmp: claimed, then made without writing through anything
+#
+
+tmp_mark() {
+	tmp_claim "$1"
+	(set -C; : > "$1") 2> /dev/null || true	# there already as ours: fine
+}
+
+#
 # Say what is done: the start trace (when there), the log, the console
 #
 
@@ -33,6 +58,7 @@ boot_say() {
 		"${C_TRACE}" "S96x6100_trx: $1" 2> /dev/null || true
 	fi
 
+	tmp_claim "${C_LOG}"
 	printf '%s %s\n' "$(date -u '+%Y-%m-%d %H:%M:%SZ')" "S96x6100_trx: $1" >> "${C_LOG}" 2> /dev/null || true
 	printf '%s\n' "x6100_trx: $1"
 }
@@ -69,7 +95,7 @@ boot_start() {
 
 boot_stop() {
 	if pidof x6100_trx > /dev/null 2>&1; then
-		: > "${C_DOWN}"
+		tmp_mark "${C_DOWN}"
 		boot_say "stopping x6100_trx"
 		killall x6100_trx 2> /dev/null || true
 	fi
