@@ -3597,6 +3597,17 @@ static bool tx_allowed(rx_t *rx)
 		rx->warn = "REMOTE LINK";
 		return false;
 	}
+
+	// libx6100_app addition 86 (2026-12-22): not on WFM or the airband, where the rig
+	// cannot transmit; the session refuses too. Out of band elsewhere: as below
+	if (TXD_ON && g_remote != NULL) {
+		const char *no = x6100_remote_tx_inhibited(g_remote);
+
+		if (no != NULL) {
+			rx->warn = no;
+			return false;
+		}
+	}
 #endif
 
 	if (bscan_running()) {

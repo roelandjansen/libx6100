@@ -349,6 +349,10 @@ int x6100_remote_has_dv(const x6100_remote_t *r);
 // The rig has a tuner (its rig file has Tuner/ATU Status); false until the rig file is in
 bool x6100_remote_has_tuner(const x6100_remote_t *r);
 
+// The rig cannot transmit on its TX frequency (libx6100_app addition 86: WFM, the airband
+// 108-137 MHz): "NO TX WFM" / "NO TX AIRBAND", else NULL. PTT and tune are refused there
+const char *x6100_remote_tx_inhibited(x6100_remote_t *r);
+
 // The rig file is in and has no tuner (not the same as !has_tuner: unknown until then)
 bool x6100_remote_no_tuner(const x6100_remote_t *r);
 

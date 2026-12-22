@@ -1668,6 +1668,21 @@ int x6100_remote_tune(x6100_remote_t *r)
 	return rc;
 }
 
+// libx6100_app addition 86 (2026-12-22): the rig cannot transmit here (WFM, the airband):
+// the warning text, else NULL
+const char *x6100_remote_tx_inhibited(x6100_remote_t *r)
+{
+	struct radio_state rs;
+	const char *why = NULL;
+
+	if (r == NULL || r->s == NULL)
+		return NULL;
+	session_get_state(r->s, &rs);
+	if (!session_tx_inhibited(&rs, &why))
+		return NULL;
+	return strcmp(why, "WFM") == 0 ? "NO TX WFM" : "NO TX AIRBAND";
+}
+
 //
 // The rig on or off (2026-11-15): session_power in the app core, CI-V 18 01 / 18 00 to
 // the address the rig gave at login, as a frame of its own (in standby the rig answers
