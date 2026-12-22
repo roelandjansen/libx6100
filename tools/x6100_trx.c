@@ -1145,6 +1145,16 @@ static void rx_filter(const rx_t *rx, uint32_t *low, uint32_t *high)
 	*high = (uint32_t) hi;
 }
 
+// The width shown for a passband lo..hi (FIL label, filter panel BW). Remote: the rig's own
+// width, AM as Icom gives it, the full width (2026-12-22: the passband stored here is AM's
+// half, 0..w / 2, so an IC-7110 on FIL1 10 / FIL2 6 / FIL3 3 kHz showed 5 / 3 / 1.5 k)
+static uint32_t fil_shown_hz(const rx_t *rx, uint32_t lo, uint32_t hi)
+{
+	if (g_remote_fil_hz > 0 && mode_group(rx->mode) == FG_AM)
+		return (hi - lo) * 2;
+	return hi - lo;
+}
+
 //
 // Filter file: one line per filter, "<group> <1-3> <low> <high>"; missing or bad
 // lines keep the default
@@ -8556,7 +8566,11 @@ static void draw_filter_panel(x6100_lcd_t *lcd, const rx_t *rx)
 	//
 	// BW and SFT boxes; the one MFK adjusts is highlighted
 	//
-	fil_width_str(hi - lo, w, sizeof(w));
+	// Remote: the rig's own width (2026-12-22: BW showed the head's table here)
+	if (g_remote_fil_hz > 0 && g != FG_FM)
+		fil_width_str((uint32_t)g_remote_fil_hz, w, sizeof(w));
+	else
+		fil_width_str(hi - lo, w, sizeof(w));
 	snprintf(s, sizeof(s), "BW %s", w);
 	x6100_lcd_fill(lcd, px + 10, py + 32, 160, 22, rx->fedit_par == 0 ? act : bg);
 	x6100_lcd_text(lcd, px + 16, py + 36, 2, s, rx->fedit_par == 0 ? white : dim);
@@ -12616,7 +12630,7 @@ overlays:
 		int tw;
 
 		rx_filter(rx, &lo, &hi);	/* the width with twin PBT */
-		fil_width_str(hi - lo, w, sizeof(w));
+		fil_width_str(fil_shown_hz(rx, lo, hi), w, sizeof(w));
 		snprintf(m, sizeof(m), "FIL%d %s%s", rx->fil + 1, w, pbt_active(rx) ? " PBT" : "");
 		tw = x6100_lcd_text_width(m, 2);
 		x6100_lcd_fill(lcd, W - tw - 10, SPEC_Y + 40, tw + 8, 18, 0x000000);
