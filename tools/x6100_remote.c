@@ -155,6 +155,12 @@ struct x6100_remote
 	int64_t tune_ask_ms;		/* the tuner last asked (each second, each 0.5 s while tuning) */
 	int64_t rxsel_ask_ms;		/* the active receiver (VFO Main/Sub Band) last asked, each second */
 	int rx_sub;			/* the rig's sub is the active receiver: 1, main 0, -1 not known */
+	// SQL and RF gain per receiver as last known (2026-12-22, for the M/S swap: a band
+	// exchange rig, IC-7110 / 9700, answers them for the selected receiver only)
+	int lvl[2][2];			/* [SQL, RF gain][MAIN, SUB], 0-255 */
+	bool lvl_ok[2][2];
+	int lvl_sel;			/* the selected receiver they were picked up for */
+	int64_t lvl_sel_ms;		/* since then; picked up after C_LVL_SETTLE_MS */
 	int route_sent;			/* AUDIO_ROUTE_* last sent to the session (it starts at AUTO) */
 	uint64_t row_width;		/* width of the last scope row, 0: none yet */
 	bool smeter_valid;
@@ -866,6 +872,8 @@ void x6100_remote_apply(x6100_remote_t *r, const x6100_remote_rx_t *rx)
 
 	if (all || rx->rfg != o->rfg) {
 		session_set_value(r->s, "RF Gain", 0, (rx->rfg * 255 + 50) / 100);
+		r->lvl[1][r->rx_sub == 1 ? 1 : 0] = (rx->rfg * 255 + 50) / 100;	/* the selected receiver's now */
+		r->lvl_ok[1][r->rx_sub == 1 ? 1 : 0] = true;
 		r->ctl_sent_ms[C_RFG] = t;
 	}
 
@@ -896,6 +904,73 @@ void x6100_remote_apply(x6100_remote_t *r, const x6100_remote_rx_t *rx)
 	r->sent_valid = true;
 }
 
+
+//
+// SQL and RF gain per receiver as last known (2026-12-22): the M/S swap exchanges the
+// frequency, mode and filter only; the levels stay with their receiver on the rig, so they
+// are set crossed after it (x6100_remote_vfo), as wfba2's CHANGE
+//
+
+#define C_LVL_SETTLE_MS	2000
+
+static const char *const C_LVL_CMD[2] = { "Squelch", "RF Gain" };
+
+// The state's rx[] slot of MAIN (0) / SUB (1)
+static int lvl_slot(const struct radio_state *rs, int ms)
+{
+	const bool sub_sel = rs->rx_selected.valid && rs->rx_selected.value == 1;
+
+	if (rs->receivers < 2)
+		return 0;
+	if (rs->rx_absolute)
+		return ms;
+	return sub_sel ? 1 - ms : ms;
+}
+
+// From poll: each receiver's values, once the selection has settled (rx[] holds the old
+// band's for a moment after a change)
+static void lvl_pick_up(x6100_remote_t *r, const struct radio_state *rs, int64_t t)
+{
+	const int sel = rs->rx_selected.valid ? rs->rx_selected.value : 0;
+
+	if (rs->receivers < 2)
+		return;
+	if (sel != r->lvl_sel || r->lvl_sel_ms == 0) {
+		r->lvl_sel = sel;
+		r->lvl_sel_ms = t;
+		return;
+	}
+	if (t - r->lvl_sel_ms < C_LVL_SETTLE_MS)
+		return;
+	for (int ms = 0; ms < 2; ms++) {
+		const struct radio_rx *x = &rs->rx[lvl_slot(rs, ms)];
+		const struct radio_value *v[2] = { &x->squelch, &x->rf_gain };
+
+		for (int k = 0; k < 2; k++)
+			if (v[k]->valid) {
+				r->lvl[k][ms] = v[k]->value;
+				r->lvl_ok[k][ms] = true;
+			}
+	}
+}
+
+// After the rig's M/S swap: SQL and RF gain crossed, those known for both receivers
+static void lvl_cross(x6100_remote_t *r)
+{
+	for (int k = 0; k < 2; k++) {
+		const int m = r->lvl[k][0], s = r->lvl[k][1];
+
+		if (!r->lvl_ok[k][0] || !r->lvl_ok[k][1] || m == s)
+			continue;
+		session_set_value(r->s, C_LVL_CMD[k], 0, s);
+		session_set_value(r->s, C_LVL_CMD[k], 1, m);
+		r->lvl[k][0] = s;
+		r->lvl[k][1] = m;
+	}
+	fprintf(stderr, "\nremote: MAIN / SUB swapped: SQL %d / %d, RF gain %d / %d (-1 not known: left)\n",
+		r->lvl_ok[0][0] ? r->lvl[0][0] : -1, r->lvl_ok[0][1] ? r->lvl[0][1] : -1,
+		r->lvl_ok[1][0] ? r->lvl[1][0] : -1, r->lvl_ok[1][1] ? r->lvl[1][1] : -1);
+}
 static void ant_status(x6100_remote_t *r, const struct radio_state *rs, x6100_remote_status_t *st);
 
 //
@@ -1152,6 +1227,7 @@ void x6100_remote_poll(x6100_remote_t *r, x6100_remote_status_t *st)
 		r->rxsel_ask_ms = t;
 	}
 	r->rx_sub = rs.rx_selected.valid ? (rs.rx_selected.value != 0) : -1;
+	lvl_pick_up(r, &rs, t);	/* SQL / RF gain per receiver, for the M/S swap */
 
 	// Audio on a rig with dual watch (2026-11-20, as the app): the selected receiver on
 	// both sides, following MAIN / SUB (the stream has main left, sub right)
@@ -1703,8 +1779,11 @@ int x6100_remote_vfo(x6100_remote_t *r, bool equal)
 	const char *const *n = equal ? C_EQUAL : C_SWAP;
 
 	for (size_t i = 0; i < 2; i++)
-		if (session_send_cmd(r->s, n[i]) == 0)
+		if (session_send_cmd(r->s, n[i]) == 0) {
+			if (!equal && i == 1)
+				lvl_cross(r);	/* 2026-12-22: M/S, the levels go with the bands */
 			return 0;
+		}
 	return -1;
 }
 
