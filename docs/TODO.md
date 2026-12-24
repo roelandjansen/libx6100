@@ -282,7 +282,7 @@ Status: 2026-11-14 (v0.17.17). Summary and next steps: `STATUS.md`.
 - RX / TX equaliser (baseband or liquid-dsp; GEN TX panel).
 - Digital modes on the radio (FT8, CW / RTTY decoder) as APP entries; a recorder.
 - RADE on the radio: not pursued (2026-12-24). No mic path for TX (STATUS item 18); RADE
-  RX, TX and FreeDV Reporter run in wfba2 instead, the libx6100_app app next. The R16
+  RX, TX and FreeDV Reporter run in wfba2 and the libx6100_app app instead. The R16
   benchmark (contrib/rade) is removed; its results are in STATUS.
 - x6100_tx micrec: the power / ALC telemetry reads 0.0 W / 100 while transmitting (seen
   2026-10-29, the IC-7851 heard the mic): read the flow in its own non-blocking step or

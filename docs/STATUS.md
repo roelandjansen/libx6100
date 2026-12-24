@@ -318,7 +318,7 @@ Built, not yet tried on the radio (2026-10-25 .. 28):
     Result 2026-10-29: E1 no. With 0x8 the capture stays flat (-37 dBFS at boost +24, -46
     at boost 0) whatever is said into either mic, gains 30 / 20 or 0; RX audio without 0x8
     -22.5. No mic and no speaker path for Linux: RADE inside x6100_trx is not possible with
-    the known controls (E2 moot). RADE goes through a PC (wfba2; the libx6100_app app next),
+    the known controls (E2 moot). RADE goes through a PC or phone (wfba2, the libx6100_app app),
     TX audio via DATA MOD USB (item 17).
     E1b, the other codec inputs (Mic1 carries the baseband RX audio): `x6100_mixer list`
     (which capture switches the codec has), then `x6100_audio 14236000 usb 10
@@ -343,7 +343,7 @@ Built, not yet tried on the radio (2026-10-25 .. 28):
     capture while keyed was not RX audio (energy 100-800 Hz, no 3 kHz edge): the monitor.
     Result: the mic reaches Linux only while it is being transmitted. RADE inside the
     radio is not possible (store-and-forward would send each over in analog first); RADE
-    runs on a PC (wfba2 since 2026-12-24; the libx6100_app app next; item 17).
+    runs on a PC or phone (wfba2, the libx6100_app app; 2026-12-24; item 17).
     x6100_tx micrec: its power / ALC columns read 0.0 W / 100 while transmitting (wrong:
     the flow telemetry is not read in time while the loop waits for audio); see TODO.
 
@@ -1242,8 +1242,8 @@ Built, not yet tried on the radio (2026-10-25 .. 28):
    RADE on the R16 (2026-10-29 benchmark, removed 2026-12-24): encode RTF 0.42-0.54, decode
    1.08-1.21 on one core at 1008 MHz; with two threads and an FFT pilot search V1 decode
    0.61-0.65. Not taken further (2026-12-24): the head has no mic path for TX (item 18).
-   RADE (RX, TX, FreeDV Reporter) runs in wfba2 against an Icom, the libx6100_app Android app
-   next (2026-12-24); the bench (contrib/rade) is gone.
+   RADE (RX, TX, FreeDV Reporter) runs in wfba2 and the libx6100_app Android app against an
+   Icom (2026-12-24); the bench (contrib/rade) is gone.
 4. Measurements: S-meter calibration, codec level against ALC.
 5. CTCSS for the repeaters (see TODO: no tone encoder known, mic bypasses Linux).
 6. Later: own buildroot, self-contained (now the OpenX6X00 image is the base): a full image
