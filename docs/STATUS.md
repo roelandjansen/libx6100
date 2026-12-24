@@ -318,7 +318,7 @@ Built, not yet tried on the radio (2026-10-25 .. 28):
     Result 2026-10-29: E1 no. With 0x8 the capture stays flat (-37 dBFS at boost +24, -46
     at boost 0) whatever is said into either mic, gains 30 / 20 or 0; RX audio without 0x8
     -22.5. No mic and no speaker path for Linux: RADE inside x6100_trx is not possible with
-    the known controls (E2 moot). RADE goes through the PC: wfview / wfserver + FreeDV,
+    the known controls (E2 moot). RADE goes through a PC (wfba2; the libx6100_app app next),
     TX audio via DATA MOD USB (item 17).
     E1b, the other codec inputs (Mic1 carries the baseband RX audio): `x6100_mixer list`
     (which capture switches the codec has), then `x6100_audio 14236000 usb 10
@@ -343,7 +343,7 @@ Built, not yet tried on the radio (2026-10-25 .. 28):
     capture while keyed was not RX audio (energy 100-800 Hz, no 3 kHz edge): the monitor.
     Result: the mic reaches Linux only while it is being transmitted. RADE inside the
     radio is not possible (store-and-forward would send each over in analog first); RADE
-    runs on the PC (wfview / wfserver + FreeDV, TX audio via DATA MOD USB, item 17).
+    runs on a PC (wfba2 since 2026-12-24; the libx6100_app app next; item 17).
     x6100_tx micrec: its power / ALC columns read 0.0 W / 100 while transmitting (wrong:
     the flow telemetry is not read in time while the loop waits for audio); see TODO.
 
@@ -1239,18 +1239,11 @@ Built, not yet tried on the radio (2026-10-25 .. 28):
    (`x6100_netaudio_design.md`).
 3. liquid-dsp in use: network audio / RADE (Icom LAN server design in
    `x6100_netaudio_design.md`), recordings, RX / TX equaliser.
-   RADE on the R16: benchmark ready (`contrib/rade`: rade_c built with zig, `rade_bench.sh`
-   on the radio prints the real-time factor of V1 / V2 encode and decode); build on the
-   PC and run it, then decide (2026-10-29). First run: encode RTF 0.42-0.54, decode
-   1.08-1.21 at 1008 MHz on one core: TX fits, RX just misses. NEON yes, clock capped at
-   1008 MHz; FARGAN and demod + decoder about 0.55 each: two-thread receiver rade_rx_mt
-   built: 0.65-0.71 with a signal; V1 with no signal 1.49 (pilot search, scalar code):
-   NEON did not help (A7 NEON no faster than VFP: 171 ms per search, frame 120 ms);
-   rade_acq_fft.patch does the search with FFTs (13 instead of 98 million operations,
-   same detection): search 170 -> 51.5 ms per frame. Result 2026-10-29: V1 encode 0.42-0.45,
-   2-thread decode 0.61-0.65, no signal 0.48-0.52 (x6100_trx off / on): RADE V1 runs on
-   the R16. RADE in x6100_trx itself is blocked by the audio routing (item 18); RADE via
-   the PC (wfserver + FreeDV) is the way.
+   RADE on the R16 (2026-10-29 benchmark, removed 2026-12-24): encode RTF 0.42-0.54, decode
+   1.08-1.21 on one core at 1008 MHz; with two threads and an FFT pilot search V1 decode
+   0.61-0.65. Not taken further (2026-12-24): the head has no mic path for TX (item 18).
+   RADE (RX, TX, FreeDV Reporter) runs in wfba2 against an Icom, the libx6100_app Android app
+   next (2026-12-24); the bench (contrib/rade) is gone.
 4. Measurements: S-meter calibration, codec level against ALC.
 5. CTCSS for the repeaters (see TODO: no tone encoder known, mic bypasses Linux).
 6. Later: own buildroot, self-contained (now the OpenX6X00 image is the base): a full image

@@ -281,14 +281,9 @@ Status: 2026-11-14 (v0.17.17). Summary and next steps: `STATUS.md`.
   flag: traced 2026-10-27 (x6100_control_interface.md), the scan now uses it.
 - RX / TX equaliser (baseband or liquid-dsp; GEN TX panel).
 - Digital modes on the radio (FT8, CW / RTTY decoder) as APP entries; a recorder.
-- RADE RX on the radio to a Bluetooth headset (A2DP works, 2026-10-31). Plan: the codec
-  capture (0x8 off) -> RADE decoder -> the headset's pulseaudio sink, in place of
-  IU1WXY's RX loopback (btaudio-ctl rx off while RADE runs; latency about 400 ms as
-  theirs). A selection in x6100_trx (an APP entry); the RADE code (contrib/rade,
-  rade_rx_mt and the FFT pilot search patch) as a helper process started by x6100_trx,
-  not linked into it. RADE TX on the radio: no mic path (the built-in and hand mic go
-  to the baseband, HFP / SCO does not work on this radio), so TX stays on the PC over
-  the network (wfview). RADE inside wfview is out of scope.
+- RADE on the radio: not pursued (2026-12-24). No mic path for TX (STATUS item 18); RADE
+  RX, TX and FreeDV Reporter run in wfba2 instead, the libx6100_app app next. The R16
+  benchmark (contrib/rade) is removed; its results are in STATUS.
 - x6100_tx micrec: the power / ALC telemetry reads 0.0 W / 100 while transmitting (seen
   2026-10-29, the IC-7851 heard the mic): read the flow in its own non-blocking step or
   thread instead of between blocking capture reads.
@@ -350,8 +345,8 @@ under GEN until a better key turns up.
   - hamlib, logging programs with address 61 (hamlib X6100 model 3087 has its own
     default address: check what it needs)
   - offer it to wfview upstream (with the IC-705 1A 05 0112 / 0131 question)
-- Icom LAN server (ports 50001-50003): faster scope, network audio; then RADE via
-  network audio. Design: `x6100_netaudio_design.md`.
+- Icom LAN server (ports 50001-50003): faster scope, network audio.
+  Design: `x6100_netaudio_design.md`.
 
 ## Remote TRX (x6100_trx --remote, --remote-tx-dummy)
 
