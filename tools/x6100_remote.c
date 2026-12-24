@@ -1264,6 +1264,7 @@ void x6100_remote_poll(x6100_remote_t *r, x6100_remote_status_t *st)
 	st->cw_pitch = rs.cw_pitch.valid ? rs.cw_pitch.value : 0;
 	st->rf_power = rs.rf_power.valid ? rs.rf_power.value : -1;
 	st->filter_hz = rs.filter_width.valid && t - r->fil_hold_ms >= C_FIL_HOLD_MS ? rs.filter_width.value : 0;
+	st->ovf = rs.overflow.valid && rs.overflow.value != 0 && !(rs.transmit.valid && rs.transmit.value != 0);
 
 	// A width set from the head: shown until the rig reports it, at most 1.5 s (the poll
 	// still has the old one in between)

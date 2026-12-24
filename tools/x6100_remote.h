@@ -131,6 +131,7 @@ typedef struct
 	int cw_pitch;			/* the rig's CW pitch in Hz, 0 not known yet (the decoder listens there) */
 	int rf_power;			/* the rig's RF power setting, Icom 0-255, -1 not known yet (the TX box shows it) */
 	int filter_hz;			/* the rig's filter width in Hz for its mode and filter (Filter Width), 0 not known */
+	bool ovf;			/* the rig's ADC overflow as last read (Overflow Status, 2026-12-24) */
 	bool rig_tuning;		/* the rig's tuner is tuning (Tuner/ATU Status 2) */
 
 	//

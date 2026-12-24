@@ -17241,6 +17241,15 @@ int main(int argc, char **argv)
 				g_remote_wait_at = 0;
 			dv_take(&rs);	/* D-STAR received, for the lines under the split line */
 
+			// OVF (2026-12-24): the rig's ADC overflow, read about twice a second, a
+			// snapshot each time: held 2 s after the last read that had it (wfba2's LCD
+			// OVF), on the meter where the head shows its own
+			if (rs.connected && rs.ovf) {
+				if (scr.ovf_until < t)
+					dirty = true;
+				scr.ovf_until = t + 2000;
+			}
+
 			if (rs.freq_changed) {
 				set_freq(&rx, rs.freq_hz);	/* the band too (it stayed 20m on 145.5 MHz, 2026-11-14) */
 				changed = true;
@@ -17612,7 +17621,9 @@ int main(int argc, char **argv)
 			// Overload: the flow IQ clips hard at about -6.3 dB (|IQ| ~0.48); no
 			// overflow flag exists. Any sample within ~1 dB of that holds OVF 500 ms.
 			//
-			for (int i = 0; i < X6100_FLOW_SAMPLES; i++) {
+			// Remote (2026-12-24): the rig's OVF instead; the head's own receiver is not
+			// what is heard
+			for (int i = 0; i < X6100_FLOW_SAMPLES && !REMOTE_ON; i++) {
 				if (frame.iq[i][0] * frame.iq[i][0] + frame.iq[i][1] * frame.iq[i][1] >= OVF_POWER) {
 					if (scr.ovf_until < t)
 						dirty = true;
