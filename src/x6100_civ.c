@@ -1056,7 +1056,7 @@ static size_t cmd_send_cw(req_t *r)
 	for (size_t i = 0; i < r->n; i++) {
 		char c = (char) r->d[i];
 
-		if (!isalnum((unsigned char) c) && strchr(ok, c) == NULL)
+		if (c == '\0' || (!isalnum((unsigned char) c) && strchr(ok, c) == NULL))	/* strchr finds the NUL too */
 			return reply_ng(r);
 
 		text[i] = c;

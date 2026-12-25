@@ -355,6 +355,7 @@ int main(void)
 	check(&civ, "27 16 00 03", "FB");
 	check(&civ, "27 16 00", "27 16 00 03");
 	check(&civ, "17 43 51 20 54 45 53 54", "FB");	/* send CW "CQ TEST" */
+	check(&civ, "17 43 51 00 54", "FA");	/* a NUL inside the text: refused */
 	g_run++;
 
 	if (strcmp(m.cw, "CQ TEST") != 0) {

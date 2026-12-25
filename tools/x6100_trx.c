@@ -4750,6 +4750,10 @@ static bool wav_open(sender_t *s, const char *name)
 	while (fread(ck, 1, 8, s->wav) == 8) {
 		uint32_t len = (uint32_t) ck[4] | (uint32_t) ck[5] << 8 | (uint32_t) ck[6] << 16 | (uint32_t) ck[7] << 24;
 
+		// long is 32 bits here: a larger length would seek backwards, and read this chunk for ever
+		if (memcmp(ck, "data", 4) != 0 && len >= INT32_MAX)
+			goto bad;
+
 		if (memcmp(ck, "fmt ", 4) == 0 && len >= 16) {
 			if (fread(fmt, 1, 16, s->wav) != 16)
 				goto bad;
@@ -14491,7 +14495,8 @@ static void conf_load(rx_t *rx, const char *path, bool quiet)
 static void state_write(const rx_t *rx)
 {
 	static const char *modes[] = { [X6100_MODE_LSB] = "lsb", [X6100_MODE_USB] = "usb", [X6100_MODE_CW] = "cw",
-		[X6100_MODE_CWR] = "cwr", [X6100_MODE_AM] = "am", [X6100_MODE_NFM] = "nfm", [X6100_MODE_DV] = "dv" };
+		[X6100_MODE_CWR] = "cwr", [X6100_MODE_AM] = "am", [X6100_MODE_NFM] = "nfm", [X6100_MODE_DV] = "dv",
+		[X6100_MODE_LSB_DIG] = "lsb", [X6100_MODE_USB_DIG] = "usb" };	/* CI-V data mode: no word for it here */
 	static const char *agcs[] = { [X6100_AGC_OFF] = "off", [X6100_AGC_SLOW] = "slow",
 		[X6100_AGC_FAST] = "fast", [X6100_AGC_AUTO] = "auto" };
 	static const char *scopes[] = { [SCOPE_CENTER] = "center", [SCOPE_CENTER_S] = "scrollc",
