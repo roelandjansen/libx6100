@@ -247,6 +247,13 @@ fi
 G_CARD="bluez_card.${G_MAC//:/_}"
 G_DIR="$(mktemp -d /tmp/x6100_pa.XXXXXX)"
 
+# Fixed names in /tmp, written as root: made new here, so never through somebody's link
+rm -f -- "${C_LOG}" "${C_WAV}"
+set -C
+: > "${C_LOG}"
+: > "${C_WAV}"
+set +C
+
 exec > >(tee "${C_LOG}") 2>&1
 trap restore EXIT
 
@@ -306,7 +313,7 @@ pactl list short sources | grep -i bluez || printf '%s\n' 'no bluez source'
 G_SRC="bluez_source.${G_MAC//:/_}.${G_PROFILE}"
 
 step "recording ${G_SECS} s from ${G_SRC}: speak into the headset"
-rm -f "${C_WAV}"
+: > "${C_WAV}"	# emptied, not removed: the name stays ours
 record
 hcitool con || true	# the SCO link again, after the recording
 wav_stats

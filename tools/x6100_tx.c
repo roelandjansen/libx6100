@@ -616,8 +616,8 @@ static int do_micrec(tx_t *tx, int seconds, const char *path)
 
 			printf("t=%2.0fs  capture rms %6.1f pk %6.1f dBFS   tx=%u  pwr %4.1f W  alc %3u\n",
 				(t - t0) / 1000.0, 10.0 * log10(sum / n / (32768.0 * 32768.0) + 1e-12),
-				20.0 * log10(peak / 32768.0 + 1e-9), tx->have_frame && (f->flags & X6100_FLOW_TX),
-				tx->have_frame ? f->tx_power * 0.1 : 0.0, tx->have_frame ? f->alc_level : 0);
+				20.0 * log10(peak / 32768.0 + 1e-9), (unsigned) (tx->have_frame && (f->flags & X6100_FLOW_TX)),
+				tx->have_frame ? f->tx_power * 0.1 : 0.0, tx->have_frame ? f->alc_level : 0u);
 			fflush(stdout);
 			sum = 0.0;
 			peak = 0;
@@ -642,7 +642,7 @@ static int do_micrec(tx_t *tx, int seconds, const char *path)
 	wav_header(wav, RATE, 2, bytes);
 	fclose(wav);
 	x6100_pcm_close(&pcm);
-	printf("PTT off; wrote %s (%u Hz, 2 ch, %.1f s)\n", path, RATE, bytes / (4.0 * RATE));
+	printf("PTT off; wrote %s (%u Hz, 2 ch, %.1f s)\n", path, (unsigned) RATE, bytes / (4.0 * RATE));
 	spec_report();
 
 	return result;
