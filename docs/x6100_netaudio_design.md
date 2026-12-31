@@ -134,8 +134,8 @@ The rig file lists only these. CAT PTT from the client keys with the selected so
 ## 7. Security
 
 - Bind to the wired interface (or a configured address); not on all interfaces by default.
-- Icom-protocol login obfuscation is weak: treat the link as LAN-only, never expose
-  to the internet; remote use goes over VPN.
+- Icom-protocol login obfuscation is weak: treat the link as LAN-only, never expose it
+  to the internet.
 - Credentials in a root-only config file; no default password.
 - One TX-capable client at a time; additional clients RX-only.
 
